@@ -1,22 +1,28 @@
 import React, { useState } from "react";
-import type { AuthScreenState, OtpChannel, RegisterFormData, AuthUser } from "@/types/auth";
-import {
-  MOCK_GUEST_USER,
-  MOCK_LOGGED_IN_USER,
-  MOCK_NEW_REGISTERED_USER,
-  DEFAULT_REGISTER_FORM,
-} from "@/mock/authMock";
+import type { AuthScreenState, OtpChannel, RegisterFormData } from "@/types/auth";
+import { DEFAULT_REGISTER_FORM } from "@/mock/authMock";
 import { DrawerMenu } from "@/components/auth/DrawerMenu";
 import { LoginView } from "@/components/auth/LoginView";
 import { RegisterView } from "@/components/auth/RegisterView";
 import { OtpVerificationModal } from "@/components/auth/OtpVerificationModal";
 import { NewAccountView } from "@/components/auth/NewAccountView";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/context/AuthContext";
 
 export const AuthFlowPage: React.FC = () => {
-  const [screenState, setScreenState] = useState<AuthScreenState>("DRAWER_GUEST");
-  const [currentUser, setCurrentUser] = useState<AuthUser>(MOCK_GUEST_USER);
-  const [loginPhone, setLoginPhone] = useState("+47 91285249");
+  const {
+    user,
+    isAuthenticated,
+    sendLoginOtp,
+    verifyLoginOtp,
+    sendRegisterOtp,
+    verifyRegisterOtp,
+  } = useAuth();
+
+  const [screenState, setScreenState] = useState<AuthScreenState>(
+    isAuthenticated ? "DRAWER_LOGGED_IN" : "DRAWER_GUEST"
+  );
+  const [loginPhone, setLoginPhone] = useState("+4791285249");
   const [otpChannel, setOtpChannel] = useState<OtpChannel>("SMS");
   const [registerData, setRegisterData] = useState<RegisterFormData>(DEFAULT_REGISTER_FORM);
   const navigate = useNavigate();
@@ -26,22 +32,48 @@ export const AuthFlowPage: React.FC = () => {
   const handleGoToRegister = () => setScreenState("REGISTER_EMPTY");
   const handleGoToProfile = () => setScreenState("NEW_ACCOUNT");
 
-  const handleGetLoginCode = (phone: string) => {
-    setLoginPhone(phone);
+  const handleGetLoginCode = async (phone: string) => {
+    const cleanPhone = phone.replace(/\s+/g, "");
+    setLoginPhone(cleanPhone);
+    await sendLoginOtp(cleanPhone);
     setScreenState("OTP_FILLED"); // Modal opens
   };
 
-  const handleRegisterNext = (data: RegisterFormData) => {
+  const handleRegisterNext = async (data: RegisterFormData) => {
     setRegisterData(data);
+    const recipient = otpChannel === "SMS" ? data.phone.replace(/\s+/g, "") : data.email;
+    await sendRegisterOtp(otpChannel, recipient, data.name);
     setScreenState("CHANNEL_SELECT"); // Channel choice modal
   };
 
+  const handleVerifyOtp = async (code: string): Promise<boolean> => {
+    if (
+      screenState === "CHANNEL_SELECT" ||
+      screenState === "REGISTER_FILLED" ||
+      screenState === "REGISTER_EMPTY"
+    ) {
+      const recipient =
+        otpChannel === "SMS" ? registerData.phone.replace(/\s+/g, "") : registerData.email;
+      return await verifyRegisterOtp({
+        channel: otpChannel,
+        recipient,
+        otpCode: code,
+        fullName: registerData.name,
+      });
+    } else {
+      const result = await verifyLoginOtp(loginPhone, code);
+      return result.success;
+    }
+  };
+
   const handleVerificationSuccess = () => {
-    if (screenState === "CHANNEL_SELECT" || screenState === "REGISTER_FILLED" || screenState === "REGISTER_EMPTY") {
-      setCurrentUser(MOCK_NEW_REGISTERED_USER);
+    if (
+      screenState === "CHANNEL_SELECT" ||
+      screenState === "REGISTER_FILLED" ||
+      screenState === "REGISTER_EMPTY"
+    ) {
       setScreenState("NEW_ACCOUNT"); // 03.10
     } else {
-      setCurrentUser(MOCK_LOGGED_IN_USER);
       setScreenState("DRAWER_LOGGED_IN"); // 02.02
     }
   };
@@ -56,7 +88,7 @@ export const AuthFlowPage: React.FC = () => {
             <DrawerMenu
               isOpen={true}
               onClose={() => navigate("/")}
-              isLoggedIn={currentUser.isLoggedIn}
+              isLoggedIn={isAuthenticated}
               onGoToLogin={handleGoToLogin}
               onGoToRegister={handleGoToRegister}
               onGoToProfile={handleGoToProfile}
@@ -87,7 +119,7 @@ export const AuthFlowPage: React.FC = () => {
           {/* 4. Màn hình 03.10: Tài khoản mới (New Member Dashboard) */}
           {screenState === "NEW_ACCOUNT" && (
             <NewAccountView
-              user={MOCK_NEW_REGISTERED_USER}
+              user={user}
               onBack={() => setScreenState("DRAWER_LOGGED_IN")}
               onGoToVouchers={() => navigate("/rewards")}
               onGoToOrders={() => navigate("/cart")}
@@ -113,6 +145,7 @@ export const AuthFlowPage: React.FC = () => {
                 otpChannel === "SMS" ? loginPhone : registerData.email
               }
               showChannelSelectFirst={screenState === "CHANNEL_SELECT"}
+              onVerifyOtp={handleVerifyOtp}
               onVerificationSuccess={handleVerificationSuccess}
             />
           )}

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Utensils, ShoppingBag, Bike, Store } from "lucide-react";
 import type { Restaurant, OrderOptions } from "@/types/store-discovery";
 import { DEFAULT_ORDER_OPTIONS, MOCK_RESTAURANTS } from "@/mock/storeDiscoveryMock";
@@ -6,6 +6,7 @@ import { OrderOptionsModal } from "@/components/store-discovery/OrderOptionsModa
 import { RestaurantCard } from "@/components/store-discovery/RestaurantCard";
 import { ConfirmStoreModal } from "@/components/store-discovery/ConfirmStoreModal";
 import { MenuScreen } from "@/components/store-discovery/MenuScreen";
+import { apiService } from "@/services/apiService";
 
 export const StoreDiscoveryPage: React.FC = () => {
   // Trạng thái đơn hàng (Dine In / Takeaway / Delivery)
@@ -14,8 +15,36 @@ export const StoreDiscoveryPage: React.FC = () => {
 
   // Mặc định chọn màn hình Thực đơn 01.06 để người dùng xem ngay kết quả
   const [currentFrame, setCurrentFrame] = useState<"01.01" | "01.02" | "01.05" | "01.06">("01.06");
+  const [restaurants, setRestaurants] = useState<Restaurant[]>(MOCK_RESTAURANTS);
   const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant>(MOCK_RESTAURANTS[0]);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+
+  useEffect(() => {
+    const loadStores = async () => {
+      try {
+        const res = await apiService.getStores();
+        if (res.success && res.data.length > 0) {
+          const mapped: Restaurant[] = res.data.map((s, idx) => ({
+            id: s.id,
+            name: s.name,
+            address: s.address,
+            openHours: "10:00 - 22:00",
+            methods: ["Dine In", "Takeaway", "Delivery"],
+            preparingTime: "15-20 min",
+            image:
+              MOCK_RESTAURANTS[idx % MOCK_RESTAURANTS.length]?.image ||
+              MOCK_RESTAURANTS[0].image,
+            isFavorite: false,
+          }));
+          setRestaurants(mapped);
+          setSelectedRestaurant(mapped[0]);
+        }
+      } catch (err) {
+        console.warn("[StoreDiscovery] load stores warning:", err);
+      }
+    };
+    loadStores();
+  }, []);
 
   const handleSelectRestaurant = (restaurant: Restaurant) => {
     setSelectedRestaurant(restaurant);
@@ -94,13 +123,13 @@ export const StoreDiscoveryPage: React.FC = () => {
                 Select Restaurant:
               </h3>
               <span className="text-xs text-slate-400 font-semibold">
-                {MOCK_RESTAURANTS.length} locations
+                {restaurants.length} locations
               </span>
             </div>
 
             {/* 4. RESTAURANT CARDS LIST */}
             <div className="space-y-4">
-              {MOCK_RESTAURANTS.map((restaurant) => (
+              {restaurants.map((restaurant) => (
                 <RestaurantCard
                   key={restaurant.id}
                   restaurant={restaurant}

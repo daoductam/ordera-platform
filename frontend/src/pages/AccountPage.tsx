@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import type { MemberProfile, MemberTierName } from "@/types/profile";
 import {
@@ -14,12 +14,47 @@ import { ExtendedAccountDrawer } from "@/components/profile/ExtendedAccountDrawe
 import { TierDetailModal } from "@/components/profile/TierDetailModal";
 import { NotificationListView } from "@/components/notifications/NotificationListView";
 import { NotificationDetailModal } from "@/components/notifications/NotificationDetailModal";
+import { useAuth } from "@/context/AuthContext";
+import { apiService } from "@/services/apiService";
 
 export const AccountPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user, logout } = useAuth();
 
   // Profile đang được xem (mặc định là David Nguyen - Silver chuẩn Figma 04.02 / 04.03)
-  const [profile, setProfile] = useState<MemberProfile>(MOCK_SILVER_PROFILE);
+  const [profile, setProfile] = useState<MemberProfile>(() => {
+    return {
+      ...MOCK_SILVER_PROFILE,
+      name: user.name || MOCK_SILVER_PROFILE.name,
+      phone: user.phone || MOCK_SILVER_PROFILE.phone,
+      email: user.email || MOCK_SILVER_PROFILE.email,
+      currentPoints: user.currentPoints ?? MOCK_SILVER_PROFILE.currentPoints,
+      lifetimePoints: user.lifetimePoints ?? MOCK_SILVER_PROFILE.lifetimePoints,
+    };
+  });
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      try {
+        const res = await apiService.getProfile();
+        if (res.success && res.data) {
+          const d = res.data;
+          setProfile((prev) => ({
+            ...prev,
+            name: d.fullName || prev.name,
+            phone: d.phone || prev.phone,
+            email: d.email || prev.email,
+            currentPoints: d.currentPoints ?? prev.currentPoints,
+            lifetimePoints: d.lifetimePoints ?? prev.lifetimePoints,
+            tier: (d.tier?.name as MemberTierName) || prev.tier,
+          }));
+        }
+      } catch (err) {
+        console.warn("[AccountPage] loadProfile warning:", err);
+      }
+    };
+    loadProfile();
+  }, []);
 
   // Màn hình view chính đang hiển thị
   const [viewMode, setViewMode] = useState<
@@ -54,7 +89,8 @@ export const AccountPage: React.FC = () => {
               setProfile(MOCK_TIER_PROFILES[tier] || MOCK_SILVER_PROFILE);
             }}
             onLearnMoreMissingPoints={() => setIsMissingPointsModalOpen(true)}
-            onLogout={() => {
+            onLogout={async () => {
+              await logout();
               setProfile(MOCK_NEW_PROFILE);
               navigate("/auth");
             }}

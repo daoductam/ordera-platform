@@ -1,46 +1,7 @@
 // ==========================================
-// 1. API RESPONSE ENVELOPES
+// 1. API RESPONSE ENVELOPES & CORE DTOs
 // ==========================================
-export interface ApiResponse<T> {
-  success: boolean;
-  data: T;
-  message?: string;
-  timestamp: string;
-}
-
-export interface PaginationMeta {
-  page: number;
-  limit: number;
-  totalItems: number;
-  totalPages: number;
-  hasNext: boolean;
-  hasPrev?: boolean;
-}
-
-export interface ApiPaginatedResponse<T> {
-  success: boolean;
-  data: T[];
-  meta: PaginationMeta;
-  message?: string;
-  timestamp: string;
-}
-
-export interface ApiErrorDetail {
-  field?: string;
-  message: string;
-}
-
-export interface ApiErrorPayload {
-  code: string;
-  message: string;
-  details?: ApiErrorDetail[] | null;
-}
-
-export interface ApiErrorResponse {
-  success: false;
-  error: ApiErrorPayload;
-  timestamp: string;
-}
+export * from './api';
 
 // ==========================================
 // 2. LOYALTY & TIERS DTOs

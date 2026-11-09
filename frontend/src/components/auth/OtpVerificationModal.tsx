@@ -10,6 +10,7 @@ export interface OtpVerificationModalProps {
   recipientText: string;
   showChannelSelectFirst?: boolean;
   onVerificationSuccess: () => void;
+  onVerifyOtp?: (otp: string) => Promise<boolean>;
 }
 
 export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
@@ -20,17 +21,20 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
   recipientText,
   showChannelSelectFirst = false,
   onVerificationSuccess,
+  onVerifyOtp,
 }) => {
   const [stage, setStage] = useState<"CHANNEL" | "INPUT" | "CHECKING" | "SUCCESS">(
     showChannelSelectFirst ? "CHANNEL" : "INPUT"
   );
   const [selectedChannel, setSelectedChannel] = useState<OtpChannel>(initialChannel);
   const [otpValue, setOtpValue] = useState("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (isOpen) {
       setStage(showChannelSelectFirst ? "CHANNEL" : "INPUT");
       setOtpValue("");
+      setErrorMessage(null);
     }
   }, [isOpen, showChannelSelectFirst]);
 
@@ -41,12 +45,23 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
     setStage("INPUT");
   };
 
-  const handleVerify = () => {
+  const handleVerify = async () => {
     if (otpValue.length >= 6) {
       setStage("CHECKING");
-      setTimeout(() => {
-        setStage("SUCCESS");
-      }, 1500);
+      setErrorMessage(null);
+      if (onVerifyOtp) {
+        const ok = await onVerifyOtp(otpValue);
+        if (ok) {
+          setStage("SUCCESS");
+        } else {
+          setStage("INPUT");
+          setErrorMessage("Mã OTP không chính xác hoặc đã hết hạn.");
+        }
+      } else {
+        setTimeout(() => {
+          setStage("SUCCESS");
+        }, 800);
+      }
     }
   };
 
@@ -141,6 +156,11 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
               <p className="text-[11px] text-slate-400 mt-2">
                 Tip: Nhập thử mã <strong className="text-amber-600 font-mono">387506</strong> (theo Figma)
               </p>
+              {errorMessage && (
+                <p className="text-xs text-red-500 font-bold mt-2 animate-in fade-in">
+                  {errorMessage}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-1">

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   ArrowLeft,
   Store,
@@ -14,6 +14,10 @@ import { PromoCodeModal } from "./PromoCodeModal";
 import { MyOffersDrawer } from "./MyOffersDrawer";
 import type { VoucherItem } from "@/types/reward";
 import { MOCK_MY_VOUCHERS, MOCK_MY_GIFTS } from "@/mock/rewardMock";
+import { useAuth } from "@/context/AuthContext";
+import { useCart } from "@/context/CartContext";
+import { apiService } from "@/services/apiService";
+import { DEFAULT_STORE_ID } from "@/constants/api.constants";
 
 export interface CheckoutViewProps {
   initialDetails: CheckoutDetails;
@@ -26,11 +30,16 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   onBack,
   onPaySuccess,
 }) => {
+  const { user } = useAuth();
+  const { previewCheckout } = useCart();
+
   const [pickupMethod, setPickupMethod] = useState<"counter" | "table">("counter");
   const [pickupTime, setPickupTime] = useState<"asap" | "schedule">("asap");
   const [selectedTip, setSelectedTip] = useState<TipOption>("none");
-  const [name, setName] = useState("David Nguyen");
-  const [phone, setPhone] = useState("97362748");
+  const [name, setName] = useState(user.name || "David Nguyen");
+  const [phone, setPhone] = useState(
+    user.phone ? user.phone.replace("+47", "").trim() : "97362748"
+  );
   const [agreeTerms, setAgreeTerms] = useState(false);
 
   // Modals for promo code and offers
@@ -64,9 +73,40 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 
   const tipAmount = getTipAmount();
   const totalAmount = Math.max(0, baseSubtotal - discount + tipAmount);
-  const earnedPoints = 170;
+  const [earnedPoints, setEarnedPoints] = useState(170);
 
-  const handlePay = () => {
+  useEffect(() => {
+    const fetchPreview = async () => {
+      try {
+        const preview = await previewCheckout(
+          pickupMethod === "counter" ? "TAKEAWAY" : "DINE_IN",
+          tipAmount
+        );
+        if (preview?.pointsToEarn) {
+          setEarnedPoints(preview.pointsToEarn);
+        }
+      } catch (err) {
+        console.warn("[CheckoutView] previewCheckout warning:", err);
+      }
+    };
+    fetchPreview();
+  }, [pickupMethod, tipAmount, previewCheckout]);
+
+  const handlePay = async () => {
+    try {
+      await apiService.submitOrder({
+        storeId: DEFAULT_STORE_ID,
+        orderType: pickupMethod === "counter" ? "TAKEAWAY" : "KIOSK",
+        items: [],
+        voucherCode: appliedVoucher?.code,
+        tipAmount,
+        customerName: name,
+        customerPhone: `+47 ${phone}`,
+      });
+    } catch (err) {
+      console.warn("[CheckoutView] submitOrder warning:", err);
+    }
+
     onPaySuccess({
       ...initialDetails,
       customerName: name,

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import type { VoucherItem, LoyaltyGiftItem } from "@/types/reward";
@@ -9,9 +9,12 @@ import {
 import { MyRewardsView } from "@/components/rewards/MyRewardsView";
 import { GetMoreRewardsView } from "@/components/rewards/GetMoreRewardsView";
 import { EmptyRewardsView } from "@/components/rewards/EmptyRewardsView";
+import { apiService } from "@/services/apiService";
+import { useAuth } from "@/context/AuthContext";
 
 export const RewardsPage: React.FC = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   // Tab chính: My Rewards (07.03/07.07/07.08) hoặc Get More Rewards (07.04)
   const [activeTab, setActiveTab] = useState<"myRewards" | "getMore">("myRewards");
@@ -23,14 +26,45 @@ export const RewardsPage: React.FC = () => {
   const [myVouchers, setMyVouchers] = useState<VoucherItem[]>(MOCK_MY_VOUCHERS);
   const [myGifts, setMyGifts] = useState<LoyaltyGiftItem[]>(MOCK_MY_GIFTS);
 
-  // Điểm hiện tại của David Nguyen (120 điểm - Hạng Silver)
-  const [currentPoints, setCurrentPoints] = useState(120);
+  // Điểm hiện tại của David Nguyen
+  const [currentPoints, setCurrentPoints] = useState(user.currentPoints || 120);
 
   // Voucher đang được áp dụng (Trạng thái Figma 07.08)
   const [appliedVoucherId, setAppliedVoucherId] = useState<string | null>(null);
 
   // Toggle mô phỏng trạng thái trống (Figma 07.05 & 07.06)
   const [simulateEmpty, setSimulateEmpty] = useState(false);
+
+  useEffect(() => {
+    const loadRewards = async () => {
+      try {
+        const [vouchRes, profRes] = await Promise.all([
+          apiService.getMyVouchers(),
+          apiService.getProfile(),
+        ]);
+        if (vouchRes.success && vouchRes.data.length > 0) {
+          const mapped: VoucherItem[] = vouchRes.data.map((v) => ({
+            id: v.id,
+            code: v.code,
+            title: v.title,
+            description: v.description || "",
+            discountType: v.discountType === "PERCENT" ? "percent" : "fixed",
+            discountValue: v.discountValue,
+            minOrderValue: v.minOrderValue,
+            expiryDate: v.validTo ? new Date(v.validTo).toLocaleDateString("en-GB") : "3 dec 2025",
+            isRedeemed: v.status === "USED",
+          }));
+          setMyVouchers(mapped);
+        }
+        if (profRes.success && profRes.data) {
+          setCurrentPoints(profRes.data.currentPoints);
+        }
+      } catch (err) {
+        console.warn("[RewardsPage] loadRewards warning:", err);
+      }
+    };
+    loadRewards();
+  }, []);
 
   // Áp dụng voucher -> Chuyển sang 07.08
   const handleApplyVoucher = (voucher: VoucherItem) => {
@@ -43,7 +77,7 @@ export const RewardsPage: React.FC = () => {
   };
 
   // Đổi voucher bằng điểm ở tab Get More Rewards (Figma 07.04)
-  const handleRedeemVoucher = (item: {
+  const handleRedeemVoucher = async (item: {
     id: string;
     title: string;
     discountValue: number;
@@ -51,6 +85,11 @@ export const RewardsPage: React.FC = () => {
     pointsCost: number;
   }) => {
     if (currentPoints >= item.pointsCost) {
+      try {
+        await apiService.redeemReward(item.id);
+      } catch (err) {
+        console.warn("[RewardsPage] redeemReward error:", err);
+      }
       setCurrentPoints((prev) => prev - item.pointsCost);
       const newVouch: VoucherItem = {
         id: `redeemed-${Date.now()}`,

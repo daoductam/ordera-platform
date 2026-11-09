@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ArrowLeft, SquarePen, Minus, Plus } from "lucide-react";
+import { useCart } from "@/context/CartContext";
 
 export interface CartItem {
   id: string;
@@ -25,43 +26,47 @@ export const ReorderCartView: React.FC<ReorderCartViewProps> = ({
   onBack,
   onProceedToCheckout,
 }) => {
-  // Dữ liệu mock chuẩn 100% theo ảnh Figma 06.06 Giỏ hàng · Đặt lại
-  const [items, setItems] = useState<CartItem[]>([
-    {
-      id: "item-1",
-      name: "Aurora",
-      size: "L",
-      toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
-      sweetness: "Standard",
-      ice: "Less ice",
-      pricePerUnit: 89,
-      quantity: 2, // 89 * 2 = 178 Kr
-    },
-    {
-      id: "item-2",
-      name: "Tuna Maki",
-      size: "L",
-      toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
-      sweetness: "Standard",
-      ice: "Less ice",
-      pricePerUnit: 89,
-      quantity: 1, // 89 Kr
-    },
-  ]);
+  const cart = useCart();
+  const [comment, setComment] = useState(cart.comment || "");
 
-  const [comment, setComment] = useState("");
+  // Use items from CartContext if present, else fallback to mock
+  const items: CartItem[] =
+    cart.items.length > 0
+      ? cart.items.map((item) => ({
+          id: item.productId,
+          name: item.productName,
+          size: "L",
+          toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
+          sweetness: "Standard",
+          ice: "Less ice",
+          pricePerUnit: item.price,
+          quantity: item.quantity,
+        }))
+      : [
+          {
+            id: "item-1",
+            name: "Aurora",
+            size: "L",
+            toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
+            sweetness: "Standard",
+            ice: "Less ice",
+            pricePerUnit: 89,
+            quantity: 2,
+          },
+          {
+            id: "item-2",
+            name: "Tuna Maki",
+            size: "L",
+            toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
+            sweetness: "Standard",
+            ice: "Less ice",
+            pricePerUnit: 89,
+            quantity: 1,
+          },
+        ];
 
   const updateQuantity = (id: string, delta: number) => {
-    setItems((prev) =>
-      prev
-        .map((item) => {
-          if (item.id === id) {
-            const nextQty = Math.max(1, item.quantity + delta);
-            return { ...item, quantity: nextQty };
-          }
-          return item;
-        })
-    );
+    cart.updateQuantity(id, delta);
   };
 
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);

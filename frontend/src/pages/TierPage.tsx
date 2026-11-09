@@ -1,16 +1,43 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { Award, QrCode, Clock, ShieldCheck, ChevronRight, ArrowUpRight, ArrowDownLeft } from "lucide-react";
 import { MOCK_CURRENT_USER, MOCK_TIERS, MOCK_LEDGER_ENTRIES } from "@/mock/mockData";
 import { formatPoints } from "@/lib/utils";
 import type { TierLevelDto } from "@/types";
+import { apiService } from "@/services/apiService";
 
 export const TierPage: React.FC = () => {
-  const [selectedTier, setSelectedTier] = useState<TierLevelDto>(MOCK_CURRENT_USER.tier);
+  const [tiers, setTiers] = useState<TierLevelDto[]>(MOCK_TIERS);
+  const [selectedTier, setSelectedTier] = useState<TierLevelDto>(MOCK_TIERS[1] || MOCK_TIERS[0]);
+  const [ledgerEntries, setLedgerEntries] = useState(MOCK_LEDGER_ENTRIES);
+  const [user, setUser] = useState(MOCK_CURRENT_USER);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [claimReceiptCode, setClaimReceiptCode] = useState("");
   const [claimSuccess, setClaimSuccess] = useState(false);
 
-  const user = MOCK_CURRENT_USER;
+  useEffect(() => {
+    const loadTierData = async () => {
+      try {
+        const [tierRes, ledgerRes, profRes] = await Promise.all([
+          apiService.getTiers(),
+          apiService.getPointsLedger(),
+          apiService.getProfile(),
+        ]);
+        if (tierRes.success && tierRes.data.length > 0) {
+          setTiers(tierRes.data);
+          setSelectedTier(tierRes.data[1] || tierRes.data[0]);
+        }
+        if (ledgerRes.success && ledgerRes.data.length > 0) {
+          setLedgerEntries(ledgerRes.data);
+        }
+        if (profRes.success && profRes.data) {
+          setUser(profRes.data);
+        }
+      } catch (err) {
+        console.warn("[TierPage] loadTierData warning:", err);
+      }
+    };
+    loadTierData();
+  }, []);
 
   const handleClaim = (e: React.FormEvent) => {
     e.preventDefault();
@@ -85,7 +112,7 @@ export const TierPage: React.FC = () => {
 
         {/* 6 Tab Hạng Thẻ */}
         <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-          {MOCK_TIERS.map((tier) => (
+          {tiers.map((tier) => (
             <button
               key={tier.code}
               onClick={() => setSelectedTier(tier)}
@@ -141,7 +168,7 @@ export const TierPage: React.FC = () => {
         </div>
 
         <div className="divide-y divide-slate-100">
-          {MOCK_LEDGER_ENTRIES.map((entry) => {
+          {ledgerEntries.map((entry) => {
             const isAdd = entry.pointsDelta > 0;
             return (
               <div key={entry.id} className="py-2.5 flex items-center justify-between">

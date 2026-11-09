@@ -1,5 +1,6 @@
 import React from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { AuthProvider } from "@/context/AuthContext";
 import { CartProvider } from "@/context/CartContext";
 import { MobileContainer } from "@/components/layout/MobileContainer";
 import { StoreDiscoveryPage } from "@/pages/StoreDiscoveryPage";
@@ -15,8 +16,9 @@ import { OrdersPage } from "@/pages/OrdersPage";
 export const App: React.FC = () => {
   return (
     <BrowserRouter>
-      <CartProvider>
-        <MobileContainer>
+      <AuthProvider>
+        <CartProvider>
+          <MobileContainer>
           <Routes>
             {/* Nhóm 01: Khám phá & Chọn cửa hàng (Figma 01.01 - 01.09) */}
             <Route path="/" element={<StoreDiscoveryPage />} />
@@ -53,8 +55,9 @@ export const App: React.FC = () => {
           </Routes>
         </MobileContainer>
       </CartProvider>
-    </BrowserRouter>
-  );
+    </AuthProvider>
+  </BrowserRouter>
+);
 };
 
 export default App;
