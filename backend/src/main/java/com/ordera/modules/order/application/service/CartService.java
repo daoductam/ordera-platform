@@ -217,7 +217,19 @@ public class CartService {
             }
         }
 
-        UUID finalStoreId = storeId != null ? storeId : UUID.randomUUID();
+        UUID finalStoreId = storeId;
+        if (finalStoreId == null) {
+            finalStoreId = storeRepository.findByTenantIdAndActive(tenantId, true).stream()
+                    .map(StoreJpaEntity::getId)
+                    .findFirst()
+                    .orElseGet(() -> storeRepository.findByTenantId(tenantId).stream()
+                            .map(StoreJpaEntity::getId)
+                            .findFirst()
+                            .orElse(null));
+        }
+        if (finalStoreId == null) {
+            throw new BusinessException(OrderErrorCode.STORE_NOT_FOUND);
+        }
         CartJpaEntity entity = CartJpaEntity.builder()
                 .storeId(finalStoreId)
                 .userId(userId)

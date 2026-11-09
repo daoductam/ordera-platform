@@ -74,9 +74,12 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const fetchServerCart = async () => {
       try {
-        const res = await apiClient.get<any>(ENDPOINTS.CART.GET_MY_CART, {
-          timeoutMs: 3000,
-        });
+        const res = await apiClient.get<any>(
+          `${ENDPOINTS.CART.GET_MY_CART}?storeId=${DEFAULT_STORE_ID}`,
+          {
+            timeoutMs: 3000,
+          }
+        );
         if (res.success && res.data?.cartId) {
           setServerCartId(res.data.cartId);
           if (res.data.comment) {

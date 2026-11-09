@@ -26,6 +26,7 @@ public enum OrderErrorCode implements ErrorCode {
     TENANT_HEADER_MISSING("TENANT_HEADER_MISSING", 400, "Header 'X-Tenant-ID' is required for multi-tenant data isolation."),
     UNAUTHORIZED("UNAUTHORIZED", 401, "Vui lòng đăng nhập để thực hiện thao tác này."),
     PRODUCT_NOT_FOUND("PRODUCT_NOT_FOUND", 404, "Món ăn không tồn tại trong thực đơn hoặc hiện đang tạm ngưng phục vụ."),
+    STORE_NOT_FOUND("STORE_NOT_FOUND", 404, "Cửa hàng không tồn tại hoặc đã ngừng hoạt động."),
     CONCURRENT_CHECKOUT_LOCK("CONCURRENT_CHECKOUT_LOCK", 409, "Đơn hàng của bạn đang được xử lý, vui lòng không nhấn thanh toán liên tục."),
     RECEIPT_EMAIL_DISPATCH_FAILED("RECEIPT_EMAIL_DISPATCH_FAILED", 500, "Không thể gửi email hóa đơn điện tử lúc này. Vui lòng thử lại sau.");
 
