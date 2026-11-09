@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { apiClient } from "@/api/client";
+import { apiService } from "@/services/apiService";
 import { ENDPOINTS, STORAGE_KEYS } from "@/constants/api.constants";
 import type {
   SendOtpResponseDto,
@@ -8,7 +9,17 @@ import type {
   VerifyRegisterOtpResponseDto,
 } from "@/types/api";
 import type { AuthUser } from "@/types/auth";
-import { MOCK_LOGGED_IN_USER, MOCK_GUEST_USER } from "@/mock/authMock";
+
+export const EMPTY_GUEST_USER: AuthUser = {
+  id: "",
+  name: "Khách",
+  phone: "",
+  email: "",
+  tierName: "New",
+  currentPoints: 0,
+  lifetimePoints: 0,
+  isLoggedIn: false,
+};
 
 interface AuthContextType {
   user: AuthUser;
@@ -34,6 +45,7 @@ interface AuthContextType {
   logout: () => Promise<void>;
   updateUser: (updatedUser: Partial<AuthUser>) => void;
   clearError: () => void;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -43,17 +55,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const saved = localStorage.getItem(STORAGE_KEYS.USER_PROFILE);
     if (saved) {
       try {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        if (parsed && parsed.isLoggedIn) {
+          return parsed;
+        }
       } catch {
-        // Fallback
+        // Ignored
       }
     }
-    // Check if token exists
-    const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
-    if (token) {
-      return MOCK_LOGGED_IN_USER;
-    }
-    return MOCK_GUEST_USER;
+    return EMPTY_GUEST_USER;
   });
 
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -70,11 +80,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user]);
 
+  const refreshProfile = useCallback(async () => {
+    const token = localStorage.getItem(STORAGE_KEYS.ACCESS_TOKEN);
+    if (!token) {
+      setUser(EMPTY_GUEST_USER);
+      return;
+    }
+
+    try {
+      const res = await apiService.getProfile();
+      if (res.success && res.data) {
+        const p = res.data;
+        setUser({
+          id: p.userId || p.id,
+          name: p.fullName,
+          phone: p.phone,
+          email: p.email || "",
+          tierName: (p.tier?.name as any) || "New",
+          currentPoints: p.currentPoints,
+          lifetimePoints: p.lifetimePoints,
+          isLoggedIn: true,
+        });
+      }
+    } catch {
+      // Token expired or invalid
+      localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
+      localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
+      localStorage.removeItem(STORAGE_KEYS.USER_PROFILE);
+      setUser(EMPTY_GUEST_USER);
+    }
+  }, []);
+
+  // Check login on startup
+  useEffect(() => {
+    refreshProfile();
+  }, [refreshProfile]);
+
   // Listen to auth-expired event from apiClient
   useEffect(() => {
     const handleAuthExpired = (event: Event) => {
       const customEvent = event as CustomEvent<{ message: string }>;
-      setUser(MOCK_GUEST_USER);
+      setUser(EMPTY_GUEST_USER);
       setError(customEvent.detail?.message || "Phiên đăng nhập đã hết hạn");
     };
 
@@ -100,9 +146,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       return Boolean(res.success);
     } catch (err: any) {
-      console.warn("[Auth] API sendLoginOtp error, falling back to mock flow:", err.message);
-      // Fallback: allow mock testing if backend offline
-      return true;
+      setError(err.message || "Gửi mã OTP thất bại");
+      return false;
     } finally {
       setIsLoading(false);
     }
@@ -137,13 +182,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
 
           const loggedInUser: AuthUser = {
-            id: apiUser?.id || "u_david_001",
-            name: apiUser?.fullName || "David Nguyen",
+            id: apiUser?.id || "",
+            name: apiUser?.fullName || "Member",
             phone: apiUser?.phoneNumber || phoneNumber,
-            email: apiUser?.email || "david.nguyen@ordera.no",
-            tierName: apiUser?.tierName || "Silver",
-            currentPoints: apiUser?.currentPoints ?? 120,
-            lifetimePoints: apiUser?.lifetimePoints ?? 300,
+            email: apiUser?.email || "",
+            tierName: (apiUser?.tierName as any) || "New",
+            currentPoints: apiUser?.currentPoints ?? 0,
+            lifetimePoints: apiUser?.lifetimePoints ?? 0,
             isLoggedIn: true,
           };
 
@@ -151,18 +196,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return { success: true, isProfileComplete: Boolean(isProfileComplete) };
         }
 
+        setError(res.message || "Xác thực OTP thất bại");
         return { success: false, isProfileComplete: false };
       } catch (err: any) {
-        console.warn("[Auth] API verifyLoginOtp error, falling back to mock flow:", err.message);
-        // Fallback for demo when backend is offline
-        const mockUser: AuthUser = {
-          ...MOCK_LOGGED_IN_USER,
-          phone: phoneNumber,
-          isLoggedIn: true,
-        };
-        setUser(mockUser);
-        localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, "mock_token_" + Date.now());
-        return { success: true, isProfileComplete: true };
+        setError(err.message || "Xác thực OTP không thành công");
+        return { success: false, isProfileComplete: false };
       } finally {
         setIsLoading(false);
       }
@@ -187,8 +225,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
         return Boolean(res.success);
       } catch (err: any) {
-        console.warn("[Auth] API sendRegisterOtp error, fallback to mock flow:", err.message);
-        return true;
+        setError(err.message || "Gửi mã đăng ký OTP thất bại");
+        return false;
       } finally {
         setIsLoading(false);
       }
@@ -228,7 +266,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             name: apiUser.fullName || data.fullName,
             phone: apiUser.phoneNumber || (data.channel === "SMS" ? data.recipient : ""),
             email: apiUser.email || (data.channel === "EMAIL" ? data.recipient : ""),
-            tierName: apiUser.tierName || "New",
+            tierName: (apiUser.tierName as any) || "New",
             currentPoints: apiUser.currentPoints || 0,
             lifetimePoints: apiUser.lifetimePoints || 0,
             isLoggedIn: true,
@@ -238,22 +276,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return true;
         }
 
+        setError(res.message || "Xác thực tài khoản mới không thành công");
         return false;
       } catch (err: any) {
-        console.warn("[Auth] API verifyRegisterOtp error, fallback to mock flow:", err.message);
-        const newUser: AuthUser = {
-          id: `u_${Date.now()}`,
-          name: data.fullName,
-          phone: data.channel === "SMS" ? data.recipient : "+47 91285249",
-          email: data.channel === "EMAIL" ? data.recipient : "user@ordera.no",
-          tierName: "New",
-          currentPoints: 0,
-          lifetimePoints: 0,
-          isLoggedIn: true,
-        };
-        setUser(newUser);
-        localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, "mock_token_" + Date.now());
-        return true;
+        setError(err.message || "Xác thực đăng ký thất bại");
+        return false;
       } finally {
         setIsLoading(false);
       }
@@ -272,7 +299,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.removeItem(STORAGE_KEYS.ACCESS_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
       localStorage.removeItem(STORAGE_KEYS.USER_PROFILE);
-      setUser(MOCK_GUEST_USER);
+      setUser(EMPTY_GUEST_USER);
       setIsLoading(false);
     }
   }, []);
@@ -281,25 +308,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser((prev) => ({ ...prev, ...updated }));
   }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        isAuthenticated,
-        isLoading,
-        error,
-        sendLoginOtp,
-        verifyLoginOtp,
-        sendRegisterOtp,
-        verifyRegisterOtp,
-        logout,
-        updateUser,
-        clearError,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
-  );
+  const value = {
+    user,
+    isAuthenticated,
+    isLoading,
+    error,
+    sendLoginOtp,
+    verifyLoginOtp,
+    sendRegisterOtp,
+    verifyRegisterOtp,
+    logout,
+    updateUser,
+    clearError,
+    refreshProfile,
+  };
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
 export const useAuth = () => {

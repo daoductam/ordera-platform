@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { Utensils, ShoppingBag, Bike, Store } from "lucide-react";
 import type { Restaurant, OrderOptions } from "@/types/store-discovery";
-import { DEFAULT_ORDER_OPTIONS, MOCK_RESTAURANTS } from "@/mock/storeDiscoveryMock";
+import { DEFAULT_ORDER_OPTIONS } from "@/mock/storeDiscoveryMock";
 import { OrderOptionsModal } from "@/components/store-discovery/OrderOptionsModal";
 import { RestaurantCard } from "@/components/store-discovery/RestaurantCard";
 import { ConfirmStoreModal } from "@/components/store-discovery/ConfirmStoreModal";
 import { MenuScreen } from "@/components/store-discovery/MenuScreen";
 import { apiService } from "@/services/apiService";
+import { DEFAULT_STORE_ID } from "@/constants/api.constants";
 
 export const StoreDiscoveryPage: React.FC = () => {
   // Trạng thái đơn hàng (Dine In / Takeaway / Delivery)
@@ -15,25 +16,33 @@ export const StoreDiscoveryPage: React.FC = () => {
 
   // Mặc định chọn màn hình Thực đơn 01.06 để người dùng xem ngay kết quả
   const [currentFrame, setCurrentFrame] = useState<"01.01" | "01.02" | "01.05" | "01.06">("01.06");
-  const [restaurants, setRestaurants] = useState<Restaurant[]>(MOCK_RESTAURANTS);
-  const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant>(MOCK_RESTAURANTS[0]);
+  const [restaurants, setRestaurants] = useState<Restaurant[]>([]);
+  const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant>({
+    id: DEFAULT_STORE_ID,
+    name: "Linn Sushi Sentrum",
+    address: "Prinsens gate 10C, 0153 Oslo",
+    openHours: "10:00 - 22:00",
+    methods: ["Dine In", "Takeaway", "Delivery"],
+    preparingTime: "15-20 min",
+    image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=800&q=80",
+    isFavorite: false,
+  });
   const [showConfirmModal, setShowConfirmModal] = useState(false);
 
   useEffect(() => {
+    let isMounted = true;
     const loadStores = async () => {
       try {
         const res = await apiService.getStores();
-        if (res.success && res.data.length > 0) {
-          const mapped: Restaurant[] = res.data.map((s, idx) => ({
+        if (isMounted && res.success && res.data.length > 0) {
+          const mapped: Restaurant[] = res.data.map((s) => ({
             id: s.id,
             name: s.name,
             address: s.address,
             openHours: "10:00 - 22:00",
             methods: ["Dine In", "Takeaway", "Delivery"],
             preparingTime: "15-20 min",
-            image:
-              MOCK_RESTAURANTS[idx % MOCK_RESTAURANTS.length]?.image ||
-              MOCK_RESTAURANTS[0].image,
+            image: "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=800&q=80",
             isFavorite: false,
           }));
           setRestaurants(mapped);
@@ -44,6 +53,9 @@ export const StoreDiscoveryPage: React.FC = () => {
       }
     };
     loadStores();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleSelectRestaurant = (restaurant: Restaurant) => {

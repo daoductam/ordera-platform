@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Menu,
   ChevronDown,
@@ -18,10 +18,12 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 import type { Restaurant, OrderOptions, MenuItem } from "@/types/store-discovery";
-import { MOCK_MENU_ITEMS } from "@/mock/storeDiscoveryMock";
 import { DrawerMenu } from "@/components/auth/DrawerMenu";
 import { OrderOptionsModal } from "@/components/store-discovery/OrderOptionsModal";
 import { useNavigate } from "react-router-dom";
+import { useCart } from "@/context/CartContext";
+import { apiService } from "@/services/apiService";
+import { DEFAULT_STORE_ID } from "@/constants/api.constants";
 
 export interface MenuScreenProps {
   restaurant: Restaurant;
@@ -51,6 +53,40 @@ export const MenuScreen: React.FC<MenuScreenProps> = ({
   });
   const [showLangMenu, setShowLangMenu] = useState(false);
   const navigate = useNavigate();
+  const { addItem } = useCart();
+
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchMenu = async () => {
+      try {
+        const storeId = restaurant?.id || DEFAULT_STORE_ID;
+        const res = await apiService.getProducts(storeId);
+        if (isMounted && res.success && Array.isArray(res.data)) {
+          const mapped: MenuItem[] = res.data.map((p) => ({
+            id: p.id,
+            name: p.name,
+            description: p.description,
+            price: p.price,
+            category: p.category || "Popular",
+            subCategory: "Fresh maki",
+            image: p.image,
+            isPopular: p.isPopular,
+            pieces: "8 biter",
+            tags: ["Popular"],
+          }));
+          setMenuItems(mapped);
+        }
+      } catch (err) {
+        console.warn("[MenuScreen] fetchMenu error:", err);
+      }
+    };
+    fetchMenu();
+    return () => {
+      isMounted = false;
+    };
+  }, [restaurant?.id]);
 
   const categories = ["Popular", "Maki", "Nigiri", "Drinks", "Hot Food"];
   const subCategories = ["Fresh maki", "Fried maki", "Special roll", "Tempura", "Sashimi"];
@@ -61,15 +97,24 @@ export const MenuScreen: React.FC<MenuScreenProps> = ({
     { code: "VI", flag: "🇻🇳", label: "Tiếng Việt" },
   ];
 
-  const filteredItems = MOCK_MENU_ITEMS.filter((item) => {
+  const filteredItems = menuItems.filter((item) => {
     const matchesCat =
-      selectedCategory === "Popular" || item.category === selectedCategory;
+      selectedCategory === "Popular" || item.category.toLowerCase().includes(selectedCategory.toLowerCase());
     const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesSearch;
   });
 
   const handleAddItem = (item: MenuItem) => {
     setAddedItemIds((prev) => ({ ...prev, [item.id]: true }));
+    addItem({
+      id: item.id,
+      name: item.name,
+      price: item.price,
+      image: item.image,
+      category: item.category,
+      isPopular: item.isPopular,
+      description: item.description,
+    });
     setTimeout(() => {
       setAddedItemIds((prev) => ({ ...prev, [item.id]: false }));
     }, 1200);

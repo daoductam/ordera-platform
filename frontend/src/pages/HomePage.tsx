@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from "react";
 import { Search, Plus, Sparkles, Flame, Check } from "lucide-react";
-import { MOCK_PRODUCTS } from "@/mock/mockData";
 import { formatCurrency } from "@/lib/utils";
 import { useCart } from "@/context/CartContext";
 import type { ProductDto } from "@/types";
@@ -10,7 +9,7 @@ export const HomePage: React.FC = () => {
   const [selectedCategory, setSelectedCategory] = useState("Tất cả");
   const [searchQuery, setSearchQuery] = useState("");
   const [addedId, setAddedId] = useState<string | null>(null);
-  const [products, setProducts] = useState<ProductDto[]>(MOCK_PRODUCTS);
+  const [products, setProducts] = useState<ProductDto[]>([]);
   const [banner, setBanner] = useState({
     badgeText: "Thứ Tư Vàng",
     title: "Nhân đôi điểm (x2) mọi đơn hàng hôm nay!",

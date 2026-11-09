@@ -1,11 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import type { MemberProfile, MemberTierName } from "@/types/profile";
-import {
-  MOCK_NEW_PROFILE,
-  MOCK_SILVER_PROFILE,
-  MOCK_TIER_PROFILES,
-} from "@/mock/profileMock";
 import { AccountOverview } from "@/components/profile/AccountOverview";
 import { ProfileDetailView } from "@/components/profile/ProfileDetailView";
 import { EditProfileDrawer } from "@/components/profile/EditProfileDrawer";
@@ -19,42 +14,72 @@ import { apiService } from "@/services/apiService";
 
 export const AccountPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, isAuthenticated, logout } = useAuth();
 
-  // Profile đang được xem (mặc định là David Nguyen - Silver chuẩn Figma 04.02 / 04.03)
-  const [profile, setProfile] = useState<MemberProfile>(() => {
-    return {
-      ...MOCK_SILVER_PROFILE,
-      name: user.name || MOCK_SILVER_PROFILE.name,
-      phone: user.phone || MOCK_SILVER_PROFILE.phone,
-      email: user.email || MOCK_SILVER_PROFILE.email,
-      currentPoints: user.currentPoints ?? MOCK_SILVER_PROFILE.currentPoints,
-      lifetimePoints: user.lifetimePoints ?? MOCK_SILVER_PROFILE.lifetimePoints,
-    };
+  const [profile, setProfile] = useState<MemberProfile>({
+    id: user.id || "",
+    name: user.name || "Member",
+    phone: user.phone || "",
+    email: user.email || "",
+    tier: (user.tierName as MemberTierName) || "New",
+    currentPoints: user.currentPoints ?? 0,
+    lifetimePoints: user.lifetimePoints ?? 0,
+    nextTierPointsNeeded: 200,
+    nextTierName: "Silver",
+    voucherCount: 0,
+    giftCount: 0,
+    ordersCount: 0,
+    unreadNotificationsCount: 0,
   });
 
   useEffect(() => {
+    if (!isAuthenticated) return;
+
+    let isMounted = true;
     const loadProfile = async () => {
       try {
-        const res = await apiService.getProfile();
-        if (res.success && res.data) {
-          const d = res.data;
+        const [profileRes, summaryRes] = await Promise.allSettled([
+          apiService.getProfile(),
+          apiService.getRewardsSummary(),
+        ]);
+
+        if (!isMounted) return;
+
+        if (profileRes.status === "fulfilled" && profileRes.value.success) {
+          const d = profileRes.value.data;
           setProfile((prev) => ({
             ...prev,
+            id: d.userId || d.id,
             name: d.fullName || prev.name,
             phone: d.phone || prev.phone,
             email: d.email || prev.email,
             currentPoints: d.currentPoints ?? prev.currentPoints,
             lifetimePoints: d.lifetimePoints ?? prev.lifetimePoints,
             tier: (d.tier?.name as MemberTierName) || prev.tier,
+            nextTierPointsNeeded: d.nextTier?.pointsRemaining ?? 200,
+            nextTierName: (d.nextTier?.name as MemberTierName) || "Silver",
+          }));
+        }
+
+        if (summaryRes.status === "fulfilled" && summaryRes.value.success) {
+          const s = summaryRes.value.data;
+          setProfile((prev) => ({
+            ...prev,
+            voucherCount: s?.availableVouchersCount ?? s?.voucherCount ?? 0,
+            giftCount: s?.availableGiftsCount ?? s?.giftCount ?? 0,
+            ordersCount: s?.ordersCount ?? 0,
           }));
         }
       } catch (err) {
-        console.warn("[AccountPage] loadProfile warning:", err);
+        console.warn("[AccountPage] loadProfile error:", err);
       }
     };
+
     loadProfile();
-  }, []);
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated]);
 
   // Màn hình view chính đang hiển thị
   const [viewMode, setViewMode] = useState<
@@ -65,8 +90,69 @@ export const AccountPage: React.FC = () => {
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
   const [isExtendedMenuOpen, setIsExtendedMenuOpen] = useState(false);
   const [isTierModalOpen, setIsTierModalOpen] = useState(false);
-  const [selectedTierForModal, setSelectedTierForModal] = useState<MemberTierName>("Silver");
+  const [selectedTierForModal, setSelectedTierForModal] = useState<MemberTierName>("New");
   const [isMissingPointsModalOpen, setIsMissingPointsModalOpen] = useState(false);
+
+  // Giao diện Khách chưa đăng nhập
+  if (!isAuthenticated) {
+    return (
+      <div className="bg-slate-900 min-h-screen flex flex-col items-center">
+        <div className="w-full max-w-md bg-white min-h-screen relative shadow-2xl p-6 flex flex-col justify-between">
+          <div className="space-y-6 pt-4">
+            <div className="flex items-center justify-between">
+              <h1 className="text-xl font-black text-slate-900">Tài khoản thành viên</h1>
+            </div>
+
+            <div className="bg-gradient-to-br from-amber-50 to-orange-50 rounded-3xl p-6 border border-amber-200 text-center space-y-4 shadow-sm">
+              <div className="w-20 h-20 bg-amber-500 rounded-full mx-auto flex items-center justify-center text-white text-3xl shadow-lg shadow-amber-500/30">
+                👤
+              </div>
+              <div>
+                <h2 className="text-lg font-black text-slate-900">Bạn chưa đăng nhập</h2>
+                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                  Đăng nhập để xem điểm thưởng thực tế, tích lũy điểm khi gọi món và tận hưởng ưu đãi 6 hạng thẻ thành viên Ordera.
+                </p>
+              </div>
+              <button
+                onClick={() => navigate("/auth")}
+                className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded-2xl text-sm transition-all shadow-md active:scale-95"
+              >
+                Đăng nhập / Đăng ký ngay
+              </button>
+            </div>
+
+            <div className="space-y-2.5 pt-2">
+              <div
+                className="p-4 bg-slate-50 hover:bg-slate-100 rounded-2xl flex items-center justify-between text-xs text-slate-700 font-bold cursor-pointer transition-all border border-slate-100"
+                onClick={() => navigate("/")}
+              >
+                <span>🍣 Khám phá thực đơn cửa hàng</span>
+                <span>→</span>
+              </div>
+              <div
+                className="p-4 bg-slate-50 hover:bg-slate-100 rounded-2xl flex items-center justify-between text-xs text-slate-700 font-bold cursor-pointer transition-all border border-slate-100"
+                onClick={() => navigate("/tier")}
+              >
+                <span>⭐ Xem đặc quyền 6 hạng thẻ</span>
+                <span>→</span>
+              </div>
+              <div
+                className="p-4 bg-slate-50 hover:bg-slate-100 rounded-2xl flex items-center justify-between text-xs text-slate-700 font-bold cursor-pointer transition-all border border-slate-100"
+                onClick={() => navigate("/rewards")}
+              >
+                <span>🎁 Kho quà tặng & Voucher đổi điểm</span>
+                <span>→</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="text-center text-[11px] text-slate-400 pb-20 font-medium">
+            Ordera Multi-Tenant Loyalty Platform © 2026
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="bg-slate-900 min-h-screen flex flex-col items-center">
@@ -86,12 +172,11 @@ export const AccountPage: React.FC = () => {
               setIsTierModalOpen(true);
             }}
             onSelectTier={(tier) => {
-              setProfile(MOCK_TIER_PROFILES[tier] || MOCK_SILVER_PROFILE);
+              setSelectedTierForModal(tier);
             }}
             onLearnMoreMissingPoints={() => setIsMissingPointsModalOpen(true)}
             onLogout={async () => {
               await logout();
-              setProfile(MOCK_NEW_PROFILE);
               navigate("/auth");
             }}
           />
@@ -110,14 +195,24 @@ export const AccountPage: React.FC = () => {
         {viewMode === "updateProfile" && (
           <UpdateProfileView
             onBack={() => setViewMode("overview")}
-            onSave={(updated) => {
-              setProfile((prev) => ({
-                ...prev,
-                name: updated.name,
-                email: updated.email,
-                phone: updated.phone,
-                dateOfBirth: updated.dateOfBirth,
-              }));
+            onSave={async (updated) => {
+              try {
+                await apiService.updateProfile({
+                  fullName: updated.name,
+                  email: updated.email,
+                  phoneNumber: updated.phone,
+                  dateOfBirth: updated.dateOfBirth,
+                });
+                setProfile((prev) => ({
+                  ...prev,
+                  name: updated.name,
+                  email: updated.email,
+                  phone: updated.phone,
+                  dateOfBirth: updated.dateOfBirth,
+                }));
+              } catch (err) {
+                console.error("Update profile failed:", err);
+              }
               setViewMode("overview");
             }}
           />
@@ -137,14 +232,24 @@ export const AccountPage: React.FC = () => {
           isOpen={isEditDrawerOpen}
           profile={profile}
           onClose={() => setIsEditDrawerOpen(false)}
-          onSave={(updated) => {
-            setProfile((prev) => ({
-              ...prev,
-              name: updated.name,
-              email: updated.email,
-              phone: updated.phone,
-              dateOfBirth: updated.dateOfBirth,
-            }));
+          onSave={async (updated) => {
+            try {
+              await apiService.updateProfile({
+                fullName: updated.name,
+                email: updated.email,
+                phoneNumber: updated.phone,
+                dateOfBirth: updated.dateOfBirth,
+              });
+              setProfile((prev) => ({
+                ...prev,
+                name: updated.name,
+                email: updated.email,
+                phone: updated.phone,
+                dateOfBirth: updated.dateOfBirth,
+              }));
+            } catch (err) {
+              console.error("Edit profile failed:", err);
+            }
           }}
         />
 
@@ -157,8 +262,8 @@ export const AccountPage: React.FC = () => {
           onOpenVouchers={() => navigate("/rewards")}
           onOpenGifts={() => navigate("/rewards")}
           onOpenOrders={() => navigate("/orders")}
-          onLogout={() => {
-            setProfile(MOCK_NEW_PROFILE);
+          onLogout={async () => {
+            await logout();
             navigate("/auth");
           }}
         />
@@ -171,7 +276,6 @@ export const AccountPage: React.FC = () => {
           onClose={() => setIsTierModalOpen(false)}
           onSelectTier={(newTier) => {
             setSelectedTierForModal(newTier);
-            setProfile(MOCK_TIER_PROFILES[newTier] || MOCK_SILVER_PROFILE);
           }}
         />
 
@@ -184,4 +288,3 @@ export const AccountPage: React.FC = () => {
     </div>
   );
 };
-

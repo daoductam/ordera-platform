@@ -1,43 +1,73 @@
 import React, { useState, useEffect } from "react";
 import { Award, QrCode, Clock, ShieldCheck, ChevronRight, ArrowUpRight, ArrowDownLeft } from "lucide-react";
-import { MOCK_CURRENT_USER, MOCK_TIERS, MOCK_LEDGER_ENTRIES } from "@/mock/mockData";
 import { formatPoints } from "@/lib/utils";
-import type { TierLevelDto } from "@/types";
+import type { TierLevelDto, MemberProfileDto, PointsLedgerEntryDto } from "@/types";
 import { apiService } from "@/services/apiService";
+import { useAuth } from "@/context/AuthContext";
+
+const DEFAULT_USER_TIER: MemberProfileDto = {
+  id: "",
+  userId: "",
+  fullName: "Khách vãng lai",
+  phone: "Vui lòng đăng nhập để tích điểm",
+  currentPoints: 0,
+  lifetimePoints: 0,
+  tier: {
+    code: "NEW",
+    name: "New",
+    minPoints: 0,
+    maxPoints: 199,
+    earnRate: 1,
+    colorHex: "#1EB759",
+    gradient: "from-emerald-400 to-emerald-600",
+    perks: ["Tích 1 điểm mỗi 10 NOK"],
+  },
+};
 
 export const TierPage: React.FC = () => {
-  const [tiers, setTiers] = useState<TierLevelDto[]>(MOCK_TIERS);
-  const [selectedTier, setSelectedTier] = useState<TierLevelDto>(MOCK_TIERS[1] || MOCK_TIERS[0]);
-  const [ledgerEntries, setLedgerEntries] = useState(MOCK_LEDGER_ENTRIES);
-  const [user, setUser] = useState(MOCK_CURRENT_USER);
+  const { isAuthenticated } = useAuth();
+  const [tiers, setTiers] = useState<TierLevelDto[]>([]);
+  const [selectedTier, setSelectedTier] = useState<TierLevelDto>(DEFAULT_USER_TIER.tier);
+  const [ledgerEntries, setLedgerEntries] = useState<PointsLedgerEntryDto[]>([]);
+  const [user, setUser] = useState<MemberProfileDto>(DEFAULT_USER_TIER);
   const [showClaimModal, setShowClaimModal] = useState(false);
   const [claimReceiptCode, setClaimReceiptCode] = useState("");
   const [claimSuccess, setClaimSuccess] = useState(false);
 
   useEffect(() => {
+    let isMounted = true;
     const loadTierData = async () => {
       try {
-        const [tierRes, ledgerRes, profRes] = await Promise.all([
-          apiService.getTiers(),
-          apiService.getPointsLedger(),
-          apiService.getProfile(),
-        ]);
-        if (tierRes.success && tierRes.data.length > 0) {
+        const tierRes = await apiService.getTiers();
+        if (isMounted && tierRes.success && tierRes.data.length > 0) {
           setTiers(tierRes.data);
-          setSelectedTier(tierRes.data[1] || tierRes.data[0]);
+          setSelectedTier(tierRes.data[0]);
         }
-        if (ledgerRes.success && ledgerRes.data.length > 0) {
-          setLedgerEntries(ledgerRes.data);
-        }
-        if (profRes.success && profRes.data) {
-          setUser(profRes.data);
+
+        if (isAuthenticated) {
+          const [ledgerRes, profRes] = await Promise.allSettled([
+            apiService.getPointsLedger(),
+            apiService.getProfile(),
+          ]);
+
+          if (!isMounted) return;
+
+          if (ledgerRes.status === "fulfilled" && ledgerRes.value.success) {
+            setLedgerEntries(ledgerRes.value.data);
+          }
+          if (profRes.status === "fulfilled" && profRes.value.success && profRes.value.data) {
+            setUser(profRes.value.data);
+          }
         }
       } catch (err) {
         console.warn("[TierPage] loadTierData warning:", err);
       }
     };
     loadTierData();
-  }, []);
+    return () => {
+      isMounted = false;
+    };
+  }, [isAuthenticated]);
 
   const handleClaim = (e: React.FormEvent) => {
     e.preventDefault();
