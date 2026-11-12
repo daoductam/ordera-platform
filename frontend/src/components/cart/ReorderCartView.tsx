@@ -29,41 +29,16 @@ export const ReorderCartView: React.FC<ReorderCartViewProps> = ({
   const cart = useCart();
   const [comment, setComment] = useState(cart.comment || "");
 
-  // Use items from CartContext if present, else fallback to mock
-  const items: CartItem[] =
-    cart.items.length > 0
-      ? cart.items.map((item) => ({
-          id: item.productId,
-          name: item.productName,
-          size: "L",
-          toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
-          sweetness: "Standard",
-          ice: "Less ice",
-          pricePerUnit: item.price,
-          quantity: item.quantity,
-        }))
-      : [
-          {
-            id: "item-1",
-            name: "Aurora",
-            size: "L",
-            toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
-            sweetness: "Standard",
-            ice: "Less ice",
-            pricePerUnit: 89,
-            quantity: 2,
-          },
-          {
-            id: "item-2",
-            name: "Tuna Maki",
-            size: "L",
-            toppings: ["Mango Popping", "Strawberry Popping", "Tapioca"],
-            sweetness: "Standard",
-            ice: "Less ice",
-            pricePerUnit: 89,
-            quantity: 1,
-          },
-        ];
+  const items: CartItem[] = cart.items.map((item) => ({
+    id: item.productId,
+    name: item.productName,
+    size: "L",
+    toppings: item.selectedOptions || [],
+    sweetness: "Standard",
+    ice: "Less ice",
+    pricePerUnit: item.price,
+    quantity: item.quantity,
+  }));
 
   const updateQuantity = (id: string, delta: number) => {
     cart.updateQuantity(id, delta);
@@ -131,15 +106,32 @@ export const ReorderCartView: React.FC<ReorderCartViewProps> = ({
           </h1>
         </div>
 
-        {/* 3. SỐ LƯỢNG MÓN (3 items) */}
+        {/* 3. SỐ LƯỢNG MÓN */}
         <div className="px-5 pt-1 pb-2">
           <h2 className="text-sm font-bold text-slate-900">{totalItems} items</h2>
         </div>
 
-        {/* 4. DANH SÁCH MÓN ĐẶT LẠI */}
-        <div className="px-5 divide-y divide-slate-100">
-          {items.map((item) => (
-            <div key={item.id} className="py-3.5 space-y-2">
+        {items.length === 0 ? (
+          <div className="px-5 py-12 text-center space-y-3">
+            <div className="w-16 h-16 bg-amber-50 rounded-full mx-auto flex items-center justify-center text-amber-600 text-2xl shadow-xs">
+              🛒
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">Giỏ hàng của bạn đang trống</h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">Chọn món ngon từ thực đơn để tiếp tục đặt hàng</p>
+            </div>
+            <button
+              onClick={onBack}
+              className="px-5 py-2 rounded-xl bg-[#E5A800] hover:bg-amber-400 text-slate-950 font-bold text-xs transition-all shadow-xs cursor-pointer active:scale-95"
+            >
+              Xem thực đơn ngay
+            </button>
+          </div>
+        ) : (
+          /* 4. DANH SÁCH MÓN ĐẶT LẠI */
+          <div className="px-5 divide-y divide-slate-100">
+            {items.map((item) => (
+              <div key={item.id} className="py-3.5 space-y-2">
               {/* Header dòng món: Tên món & Icon sửa */}
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-sm text-slate-900 tracking-tight">
@@ -194,6 +186,7 @@ export const ReorderCartView: React.FC<ReorderCartViewProps> = ({
             </div>
           ))}
         </div>
+        )}
 
         {/* 5. GHI CHÚ ĐƠN HÀNG (Add a comment for your order • 0/200) */}
         <div className="px-5 pt-4">
