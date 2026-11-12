@@ -158,6 +158,7 @@ export const KioskPage: React.FC = () => {
               </button>
               <button
                 onClick={handleDelete}
+                aria-label="Delete digit"
                 className="h-16 rounded-2xl bg-red-950/40 hover:bg-red-900/40 active:scale-95 border border-red-900/30 flex items-center justify-center text-red-400 transition-all"
               >
                 <Delete className="w-6 h-6" />
