@@ -4,6 +4,7 @@ import com.ordera.common.context.TenantContext;
 import com.ordera.common.exception.BusinessException;
 import com.ordera.modules.auth.application.port.OtpStoragePort;
 import com.ordera.modules.auth.application.service.JwtTokenProviderService;
+import com.ordera.modules.auth.application.service.MemberAccountProvisioningService;
 import com.ordera.modules.auth.application.usecase.VerifyRegisterOtpUseCase;
 import com.ordera.modules.auth.domain.constant.AuthConstants;
 import com.ordera.modules.auth.domain.exception.AuthErrorCode;
@@ -44,6 +45,9 @@ public class VerifyRegisterOtpUseCaseImpl implements VerifyRegisterOtpUseCase {
     private final TierDefinitionRepository tierDefinitionRepository;
     private final OtpStoragePort otpStoragePort;
     private final JwtTokenProviderService jwtTokenProviderService;
+    private final MemberAccountProvisioningService memberAccountProvisioningService;
+
+    private static final String DEFAULT_MEMBER_NAME = "Hội viên Ordera";
 
     @Override
     @Transactional
@@ -54,11 +58,19 @@ public class VerifyRegisterOtpUseCaseImpl implements VerifyRegisterOtpUseCase {
         String recipient = resolveRecipient(tenantId, request);
         checkAttemptLimits(tenantId, recipient);
         verifyRegistrationOtp(tenantId, recipient, request);
-        ensureNotAlreadyRegistered(tenantId, request);
+        memberAccountProvisioningService.ensureCanRegister(tenantId, request.getPhoneNumber(), request.getEmail());
 
-        UserJpaEntity user = createAndSaveUser(tenantId, request);
-        TierDefinitionJpaEntity initialTier = resolveInitialTier(tenantId);
-        MemberProfileJpaEntity profile = createAndSaveMemberProfile(tenantId, user.getId(), initialTier.getId(), request);
+        UserJpaEntity user = createOrCompleteUser(tenantId, request);
+        MemberProfileJpaEntity profile = memberAccountProvisioningService.createMemberProfile(
+                tenantId, user.getId(), request.getPhoneNumber(), request.getDateOfBirth());
+        if (profile.getDateOfBirth() == null && request.getDateOfBirth() != null) {
+            profile.setDateOfBirth(request.getDateOfBirth());
+            memberProfileRepository.save(profile);
+        }
+        TierDefinitionJpaEntity initialTier = tierDefinitionRepository.findById(profile.getCurrentTierId())
+                .orElseGet(() -> memberAccountProvisioningService.resolveInitialTier(tenantId));
+
+        memberAccountProvisioningService.publishPhoneVerified(tenantId, user);
 
         TokenPair tokenPair = jwtTokenProviderService.generateTokenPair(user.getId(), tenantId, user.getRole());
 
@@ -123,55 +135,31 @@ public class VerifyRegisterOtpUseCaseImpl implements VerifyRegisterOtpUseCase {
         }
     }
 
-    private void ensureNotAlreadyRegistered(UUID tenantId, VerifyRegisterOtpRequest request) {
-        if (userRepository.existsByTenantIdAndPhoneNumber(tenantId, request.getPhoneNumber())
-                || (request.getEmail() != null && userRepository.existsByTenantIdAndEmail(tenantId, request.getEmail()))) {
-            throw new BusinessException(AuthErrorCode.USER_ALREADY_EXISTS);
-        }
-    }
-
-    private UserJpaEntity createAndSaveUser(UUID tenantId, VerifyRegisterOtpRequest request) {
+    /**
+     * Tạo user mới, hoặc hoàn thiện tài khoản chờ (đã tạo khi đăng nhập OTP lần đầu bằng cùng SĐT).
+     */
+    private UserJpaEntity createOrCompleteUser(UUID tenantId, VerifyRegisterOtpRequest request) {
         String fullName = (request.getFullName() != null && !request.getFullName().isBlank())
-                ? request.getFullName()
-                : "Hội viên Ordera";
+                ? request.getFullName().trim()
+                : DEFAULT_MEMBER_NAME;
 
-        UserJpaEntity user = UserJpaEntity.builder()
-                .phoneNumber(request.getPhoneNumber())
-                .email(request.getEmail())
-                .fullName(fullName)
-                .phoneVerified(true)
-                .emailVerified(true)
-                .role(UserRole.CUSTOMER.name())
-                .status(UserStatus.ACTIVE.name())
-                .lastLoginAt(Instant.now())
-                .build();
-        user.setTenantId(tenantId);
+        UserJpaEntity user = userRepository.findByTenantIdAndPhoneNumber(tenantId, request.getPhoneNumber())
+                .orElseGet(() -> {
+                    UserJpaEntity created = UserJpaEntity.builder()
+                            .phoneNumber(request.getPhoneNumber())
+                            .role(UserRole.CUSTOMER.name())
+                            .status(UserStatus.ACTIVE.name())
+                            .build();
+                    created.setTenantId(tenantId);
+                    return created;
+                });
+
+        user.setEmail(request.getEmail());
+        user.setFullName(fullName);
+        user.setPhoneVerified(true);
+        user.setEmailVerified(true);
+        user.setLastLoginAt(Instant.now());
         return userRepository.save(user);
-    }
-
-    private TierDefinitionJpaEntity resolveInitialTier(UUID tenantId) {
-        // Tìm bậc 1 (New Member) của thương hiệu
-        return tierDefinitionRepository.findByTenantIdAndTierOrder(tenantId, 1)
-                .orElseGet(() -> tierDefinitionRepository.findByTenantIdOrderByTierOrderAsc(tenantId).stream()
-                        .findFirst()
-                        .orElseThrow(() -> new BusinessException(AuthErrorCode.USER_NOT_FOUND, "Không tìm thấy cấu hình hạng thẻ khởi tạo")));
-    }
-
-    private MemberProfileJpaEntity createAndSaveMemberProfile(
-            UUID tenantId, UUID userId, UUID tierId, VerifyRegisterOtpRequest request) {
-        String cleanPhone = request.getPhoneNumber().replace("+", "");
-        String barcodeToken = "ORD-MEM-" + cleanPhone;
-
-        MemberProfileJpaEntity profile = MemberProfileJpaEntity.builder()
-                .userId(userId)
-                .currentTierId(tierId)
-                .currentPoints(0)
-                .lifetimePoints(0)
-                .barcodeToken(barcodeToken)
-                .dateOfBirth(request.getDateOfBirth())
-                .build();
-        profile.setTenantId(tenantId);
-        return memberProfileRepository.save(profile);
     }
 
     private VerifyRegisterOtpResponse buildResponse(

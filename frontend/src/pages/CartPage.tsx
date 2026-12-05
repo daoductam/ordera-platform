@@ -6,6 +6,7 @@ import { ReorderCartView } from "@/components/cart/ReorderCartView";
 import { CheckoutView } from "@/components/checkout/CheckoutView";
 import { EReceiptModal } from "@/components/orders/EReceiptModal";
 import type { CustomerOrder } from "@/types/order";
+import type { OrderResultDto } from "@/types";
 
 export const CartPage: React.FC = () => {
   const navigate = useNavigate();
@@ -22,13 +23,13 @@ export const CartPage: React.FC = () => {
   );
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
 
-  const handlePaySuccess = (finalDetails: CheckoutDetails) => {
+  const handlePaySuccess = (finalDetails: CheckoutDetails, order: OrderResultDto) => {
     const newOrder: CustomerOrder = {
-      id: "order-" + Date.now(),
-      orderNumber: "#005",
-      customerName: finalDetails.customerName || "Naomi - #005",
+      id: order.orderId,
+      orderNumber: order.orderCode,
+      customerName: finalDetails.customerName || "",
       restaurantName: finalDetails.storeName,
-      placedAt: "Vừa xong",
+      placedAt: order.createdAt ? new Date(order.createdAt).toLocaleString("vi-VN") : "Vừa xong",
       status: "preparing",
       pickupMethod:
         finalDetails.pickupMethod === "Counter" ? "Takeaway" : "Dine In",

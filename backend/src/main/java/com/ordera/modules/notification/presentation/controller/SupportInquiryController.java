@@ -36,12 +36,11 @@ public class SupportInquiryController {
     @Operation(summary = "8.6: Gửi biểu mẫu yêu cầu hỗ trợ đối soát điểm thiếu sau khi nâng cấp hệ thống")
     public ResponseEntity<ApiResponse<SubmitInquiryResponse>> submitMissingPointsInquiry(
             @RequestHeader(value = "X-Tenant-ID", required = false) UUID tenantIdHeader,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             @Valid @RequestBody SubmitInquiryRequest request,
             Principal principal) {
 
         UUID tenantId = resolveTenantId(tenantIdHeader);
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
         SubmitInquiryResponse data = submitMissingPointsInquiryUseCase.execute(tenantId, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED)

@@ -45,10 +45,9 @@ public class OrderController {
     @Operation(summary = "6.5: Dự toán bảng tính Checkout (VAT 15%, Tips, Voucher, Điểm thưởng)")
     public ResponseEntity<ApiResponse<PreviewCheckoutResponse>> previewCheckout(
             @Valid @RequestBody PreviewCheckoutRequest request,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
         PreviewCheckoutResponse response = previewCalculationUseCase.execute(tenantId, userId, request);
         return ResponseEntity.ok(ApiResponse.ok(OrderMessages.MSG_CHECKOUT_PREVIEW_CALCULATED, response));
@@ -59,10 +58,9 @@ public class OrderController {
     public ResponseEntity<ApiResponse<CheckoutOrderResponse>> checkoutOrder(
             @Valid @RequestBody CheckoutOrderRequest request,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
         CheckoutOrderResponse response = checkoutOrderUseCase.execute(tenantId, userId, idempotencyKey, request);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -75,10 +73,9 @@ public class OrderController {
             @RequestParam(required = false, defaultValue = "ACTIVE") String tab,
             @RequestParam(required = false, defaultValue = "0") int page,
             @RequestParam(required = false, defaultValue = "10") int size,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
         if (userId == null) {
             throw new BusinessException(OrderErrorCode.UNAUTHORIZED);
@@ -93,10 +90,9 @@ public class OrderController {
     @Operation(summary = "6.8: Chi tiết đơn hàng & timeline bếp (Get Order Details)")
     public ResponseEntity<ApiResponse<OrderDetailResponse>> getOrderDetail(
             @PathVariable UUID orderId,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
         OrderDetailResponse response = getOrderDetailUseCase.execute(tenantId, userId, orderId);
         return ResponseEntity.ok(ApiResponse.ok(OrderMessages.MSG_ORDER_DETAIL_RETRIEVED, response));
@@ -106,10 +102,9 @@ public class OrderController {
     @Operation(summary = "6.9: Đặt lại đơn hàng cũ nhanh chóng 1-click (Reorder Past Order)")
     public ResponseEntity<ApiResponse<ReorderResponse>> reorderPastOrder(
             @PathVariable UUID orderId,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
         if (userId == null) {
             throw new BusinessException(OrderErrorCode.UNAUTHORIZED);
@@ -124,10 +119,9 @@ public class OrderController {
     public ResponseEntity<ApiResponse<SendEReceiptResponse>> sendReceiptEmail(
             @PathVariable UUID orderId,
             @Valid @RequestBody SendEReceiptEmailRequest request,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
         SendEReceiptResponse response = sendEReceiptEmailUseCase.execute(tenantId, userId, orderId, request.getEmail());
         return ResponseEntity.ok(ApiResponse.ok(OrderMessages.MSG_RECEIPT_EMAIL_SENT, response));

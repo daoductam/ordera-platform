@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 @Getter
@@ -28,5 +29,9 @@ public class Cart {
     private BigDecimal subtotalAmount = BigDecimal.ZERO;
     private Instant createdAt;
     private Instant updatedAt;
-}
 
+    /** Giỏ thuộc về người gọi: hội viên theo userId, khách vãng lai khi cả hai đều null. */
+    public boolean isOwnedBy(UUID requesterUserId) {
+        return Objects.equals(userId, requesterUserId);
+    }
+}

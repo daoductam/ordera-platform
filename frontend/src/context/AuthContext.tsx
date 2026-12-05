@@ -1,5 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
-import { apiClient } from "@/api/client";
+import { apiClient, ApiError } from "@/api/client";
+
+const HTTP_TOO_MANY_REQUESTS = 429;
 import { apiService } from "@/services/apiService";
 import { ENDPOINTS, STORAGE_KEYS } from "@/constants/api.constants";
 import type {
@@ -21,27 +23,33 @@ export const EMPTY_GUEST_USER: AuthUser = {
   isLoggedIn: false,
 };
 
+/** Khớp BE `SendRegisterOtpRequest` / `VerifyRegisterOtpRequest`. */
+export interface RegisterOtpPayload {
+  fullName: string;
+  /** E.164, ví dụ +4797362748 */
+  phoneNumber: string;
+  email: string;
+  /** ISO YYYY-MM-DD */
+  dateOfBirth?: string;
+}
+
+export type VerifyLoginResult =
+  | { success: true; isProfileComplete: boolean }
+  | { success: false; message: string };
+
+const errorMessageOf = (err: unknown, fallback: string): string =>
+  err instanceof Error && err.message ? err.message : fallback;
+
 interface AuthContextType {
   user: AuthUser;
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  sendLoginOtp: (phoneNumber: string) => Promise<boolean>;
-  verifyLoginOtp: (
-    phoneNumber: string,
-    otpCode: string
-  ) => Promise<{ success: boolean; isProfileComplete: boolean }>;
-  sendRegisterOtp: (
-    channel: "SMS" | "EMAIL",
-    recipient: string,
-    fullName: string
-  ) => Promise<boolean>;
-  verifyRegisterOtp: (data: {
-    channel: "SMS" | "EMAIL";
-    recipient: string;
-    otpCode: string;
-    fullName: string;
-  }) => Promise<boolean>;
+  /** Trả về `true` hoặc thông báo lỗi từ backend. */
+  sendLoginOtp: (phoneNumber: string) => Promise<true | string>;
+  verifyLoginOtp: (phoneNumber: string, otpCode: string) => Promise<VerifyLoginResult>;
+  sendRegisterOtp: (data: RegisterOtpPayload & { channel: "SMS" | "EMAIL" }) => Promise<true | string>;
+  verifyRegisterOtp: (data: RegisterOtpPayload & { otpCode: string }) => Promise<true | string>;
   logout: () => Promise<void>;
   updateUser: (updatedUser: Partial<AuthUser>) => void;
   clearError: () => void;
@@ -131,7 +139,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const clearError = () => setError(null);
 
   // 1. Send Login OTP
-  const sendLoginOtp = useCallback(async (phoneNumber: string): Promise<boolean> => {
+  const sendLoginOtp = useCallback(async (phoneNumber: string): Promise<true | string> => {
     setIsLoading(true);
     setError(null);
     try {
@@ -144,10 +152,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         { skipAuth: true }
       );
 
-      return Boolean(res.success);
-    } catch (err: any) {
-      setError(err.message || "Gửi mã OTP thất bại");
-      return false;
+      return res.success ? true : res.message || "Gửi mã OTP thất bại";
+    } catch (err) {
+      // 429 OTP_COOLDOWN: mã trước đó vẫn còn hiệu lực -> cho phép nhập mã đã nhận
+      if (err instanceof ApiError && err.status === HTTP_TOO_MANY_REQUESTS) {
+        return true;
+      }
+      const message = errorMessageOf(err, "Gửi mã OTP thất bại");
+      setError(message);
+      return message;
     } finally {
       setIsLoading(false);
     }
@@ -155,10 +168,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // 2. Verify Login OTP
   const verifyLoginOtp = useCallback(
-    async (
-      phoneNumber: string,
-      otpCode: string
-    ): Promise<{ success: boolean; isProfileComplete: boolean }> => {
+    async (phoneNumber: string, otpCode: string): Promise<VerifyLoginResult> => {
       setIsLoading(true);
       setError(null);
       try {
@@ -174,9 +184,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (res.success && res.data) {
           const { accessToken, refreshToken, isProfileComplete, user: apiUser } = res.data;
 
-          if (accessToken) {
-            localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
+          // BE chưa cấp JWT cho SĐT chưa có tài khoản (chỉ trả tempAuthToken giả).
+          // Không đánh dấu đăng nhập khi không có accessToken, tránh mọi API sau đó 401.
+          if (!accessToken) {
+            const message =
+              "Số điện thoại chưa có tài khoản thành viên. Vui lòng đăng ký (Sign up) để tiếp tục.";
+            setError(message);
+            return { success: false, message };
           }
+
+          localStorage.setItem(STORAGE_KEYS.ACCESS_TOKEN, accessToken);
           if (refreshToken) {
             localStorage.setItem(STORAGE_KEYS.REFRESH_TOKEN, refreshToken);
           }
@@ -196,11 +213,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return { success: true, isProfileComplete: Boolean(isProfileComplete) };
         }
 
-        setError(res.message || "Xác thực OTP thất bại");
-        return { success: false, isProfileComplete: false };
-      } catch (err: any) {
-        setError(err.message || "Xác thực OTP không thành công");
-        return { success: false, isProfileComplete: false };
+        const message = res.message || "Xác thực OTP thất bại";
+        setError(message);
+        return { success: false, message };
+      } catch (err) {
+        const message = errorMessageOf(err, "Xác thực OTP không thành công");
+        setError(message);
+        return { success: false, message };
       } finally {
         setIsLoading(false);
       }
@@ -208,25 +227,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
-  // 3. Send Register OTP
+  // 3. Send Register OTP — BE SendRegisterOtpRequest {channel, phoneNumber, email, fullName, dateOfBirth}
   const sendRegisterOtp = useCallback(
-    async (channel: "SMS" | "EMAIL", recipient: string, fullName: string): Promise<boolean> => {
+    async (data: RegisterOtpPayload & { channel: "SMS" | "EMAIL" }): Promise<true | string> => {
       setIsLoading(true);
       setError(null);
       try {
         const res = await apiClient.post<SendRegisterOtpResponseDto>(
           ENDPOINTS.AUTH.REGISTER_OTP_SEND,
-          {
-            channel,
-            recipient,
-            fullName,
-          },
+          data,
           { skipAuth: true }
         );
-        return Boolean(res.success);
-      } catch (err: any) {
-        setError(err.message || "Gửi mã đăng ký OTP thất bại");
-        return false;
+        return res.success ? true : res.message || "Gửi mã đăng ký OTP thất bại";
+      } catch (err) {
+        const message = errorMessageOf(err, "Gửi mã đăng ký OTP thất bại");
+        setError(message);
+        return message;
       } finally {
         setIsLoading(false);
       }
@@ -234,14 +250,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
-  // 4. Verify Register OTP
+  // 4. Verify Register OTP — BE VerifyRegisterOtpRequest {phoneNumber, email, fullName, dateOfBirth, otpCode}
   const verifyRegisterOtp = useCallback(
-    async (data: {
-      channel: "SMS" | "EMAIL";
-      recipient: string;
-      otpCode: string;
-      fullName: string;
-    }): Promise<boolean> => {
+    async (data: RegisterOtpPayload & { otpCode: string }): Promise<true | string> => {
       setIsLoading(true);
       setError(null);
       try {
@@ -264,8 +275,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const newUser: AuthUser = {
             id: apiUser.id,
             name: apiUser.fullName || data.fullName,
-            phone: apiUser.phoneNumber || (data.channel === "SMS" ? data.recipient : ""),
-            email: apiUser.email || (data.channel === "EMAIL" ? data.recipient : ""),
+            phone: apiUser.phoneNumber || data.phoneNumber,
+            email: apiUser.email || data.email,
             tierName: (apiUser.tierName as any) || "New",
             currentPoints: apiUser.currentPoints || 0,
             lifetimePoints: apiUser.lifetimePoints || 0,
@@ -276,11 +287,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           return true;
         }
 
-        setError(res.message || "Xác thực tài khoản mới không thành công");
-        return false;
-      } catch (err: any) {
-        setError(err.message || "Xác thực đăng ký thất bại");
-        return false;
+        const message = res.message || "Xác thực tài khoản mới không thành công";
+        setError(message);
+        return message;
+      } catch (err) {
+        const message = errorMessageOf(err, "Xác thực đăng ký thất bại");
+        setError(message);
+        return message;
       } finally {
         setIsLoading(false);
       }
@@ -288,11 +301,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     []
   );
 
-  // 5. Logout
+  // 5. Logout — gửi refreshToken để BE thu hồi cả refresh token
   const logout = useCallback(async (): Promise<void> => {
     setIsLoading(true);
     try {
-      await apiClient.post(ENDPOINTS.AUTH.LOGOUT, {});
+      const refreshToken = localStorage.getItem(STORAGE_KEYS.REFRESH_TOKEN) || undefined;
+      await apiClient.post(ENDPOINTS.AUTH.LOGOUT, { refreshToken });
     } catch (err) {
       console.warn("[Auth] Logout request warning:", err);
     } finally {

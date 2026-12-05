@@ -1,8 +1,34 @@
 import React from "react";
 import { VoucherTicketIcon } from "./VoucherTicketIcon";
 
+/** Item voucher trong catalog đổi điểm (BE CatalogVoucherItemResponse) */
+export interface CatalogVoucherItem {
+  id: string;
+  title: string;
+  description: string;
+  discountValue: number;
+  discountType: "fixed" | "percent";
+  pointsCost: number;
+  minOrderValue: number;
+  expiryDate: string;
+}
+
+/** Item quà tặng trong catalog đổi điểm (BE CatalogGiftItemResponse) */
+export interface CatalogGiftItem {
+  id: string;
+  title: string;
+  description: string;
+  pointsCost: number;
+  quantityLeft: number;
+  imageUrl: string;
+}
+
 export interface GetMoreRewardsViewProps {
   currentPoints: number;
+  redeemableVouchers: CatalogVoucherItem[];
+  redeemableGifts: CatalogGiftItem[];
+  /** ID item đang gọi API đổi điểm (khóa nút để tránh double submit) */
+  redeemingId?: string | null;
   subFilter: "voucher" | "gift";
   onSelectSubFilter: (f: "voucher" | "gift") => void;
   onRedeemVoucher: (item: {
@@ -25,42 +51,10 @@ export const GetMoreRewardsView: React.FC<GetMoreRewardsViewProps> = ({
   onSelectSubFilter,
   onRedeemVoucher,
   onRedeemGift,
+  redeemableVouchers,
+  redeemableGifts,
+  redeemingId,
 }) => {
-  const redeemableVouchers = [
-    {
-      id: "rd-1",
-      title: "Voucher Name",
-      discountValue: 100,
-      discountType: "fixed" as const,
-      pointsCost: 100,
-      description: "Giảm 100 NOK giá trị cho Order của bạn",
-      minOrderValue: 250,
-      expiryDate: "3 dec 2025",
-    },
-    {
-      id: "rd-2",
-      title: "Voucher Name",
-      discountValue: 30,
-      discountType: "percent" as const,
-      pointsCost: 1000,
-      description: "Giảm 30% giá trị cho đơn hàng của bạn",
-      minOrderValue: 0,
-      expiryDate: "3 dec 2025",
-    },
-  ];
-
-  const redeemableGifts = [
-    {
-      id: "gift-1",
-      title: "Gift Name",
-      pointsCost: 100,
-      description: "Phần này mô tả món quà tặng và lưu ý mà Admin thêm vào",
-      quantityLeft: 10,
-      imageUrl:
-        "https://images.unsplash.com/photo-1577937927133-66ef06acdf18?w=160&auto=format&fit=crop&q=80",
-    },
-  ];
-
   return (
     <div className="space-y-4 text-slate-900 font-sans pb-36">
       {/* 1. SUB-FILTERS: Voucher • Loyalty Gifts (Pills chuẩn Figma 07.04) */}
@@ -96,7 +90,7 @@ export const GetMoreRewardsView: React.FC<GetMoreRewardsViewProps> = ({
 
           <div className="space-y-3">
             {redeemableVouchers.map((vouch) => {
-              const canAfford = currentPoints >= vouch.pointsCost;
+              const canAfford = currentPoints >= vouch.pointsCost && redeemingId !== vouch.id;
               const isFixed = vouch.discountType === "fixed";
               const displayValue = isFixed
                 ? `${vouch.discountValue} NOK`
@@ -170,7 +164,7 @@ export const GetMoreRewardsView: React.FC<GetMoreRewardsViewProps> = ({
 
           <div className="space-y-3">
             {redeemableGifts.map((gift) => {
-              const canAfford = currentPoints >= gift.pointsCost;
+              const canAfford = currentPoints >= gift.pointsCost && gift.quantityLeft > 0 && redeemingId !== gift.id;
 
               return (
                 <div

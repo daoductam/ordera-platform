@@ -147,6 +147,7 @@ class PreviewCheckoutCalculationUseCaseTest {
         Cart cart = Cart.builder()
                 .id(cartId)
                 .tenantId(tenantId)
+                .userId(userId)
                 .items(List.of(item))
                 .subtotalAmount(new BigDecimal("180.00"))
                 .build();
@@ -171,5 +172,25 @@ class PreviewCheckoutCalculationUseCaseTest {
                 () -> previewUseCase.execute(tenantId, userId, request));
         assertEquals(OrderErrorCode.MINIMUM_ORDER_VALUE_NOT_MET, ex.getErrorCode());
     }
-}
 
+    @Test
+    @DisplayName("should_throw_cart_not_found_when_cart_belongs_to_another_user")
+    void should_throw_cart_not_found_when_cart_belongs_to_another_user() {
+        // Arrange: cartId của hội viên khác (chống IDOR)
+        CartItem item = CartItem.builder().id(UUID.randomUUID()).subtotalPrice(new BigDecimal("89.00")).quantity(1).build();
+        Cart foreignCart = Cart.builder()
+                .id(cartId)
+                .tenantId(tenantId)
+                .userId(UUID.randomUUID())
+                .items(List.of(item))
+                .subtotalAmount(new BigDecimal("89.00"))
+                .build();
+        PreviewCheckoutRequest request = PreviewCheckoutRequest.builder().cartId(cartId).build();
+        when(cartService.getCartDomain(tenantId, cartId)).thenReturn(foreignCart);
+
+        // Act & Assert
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> previewUseCase.execute(tenantId, userId, request));
+        assertEquals(OrderErrorCode.CART_NOT_FOUND, ex.getErrorCode());
+    }
+}

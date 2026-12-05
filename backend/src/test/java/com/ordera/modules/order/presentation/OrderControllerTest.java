@@ -1,5 +1,7 @@
 package com.ordera.modules.order.presentation;
 
+
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ordera.common.context.TenantContext;
 import com.ordera.common.exception.GlobalExceptionHandler;
@@ -100,7 +102,7 @@ class OrderControllerTest {
 
         mockMvc.perform(post("/api/v1/orders/checkout/preview")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -136,7 +138,7 @@ class OrderControllerTest {
 
         mockMvc.perform(post("/api/v1/orders/checkout")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .header("Idempotency-Key", "idem-key-123")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -164,7 +166,7 @@ class OrderControllerTest {
 
         mockMvc.perform(get("/api/v1/orders?tab=ACTIVE")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_ORDERS_LIST_RETRIEVED))
@@ -188,7 +190,7 @@ class OrderControllerTest {
 
         mockMvc.perform(get("/api/v1/orders/" + orderId)
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_ORDER_DETAIL_RETRIEVED));
@@ -208,7 +210,7 @@ class OrderControllerTest {
 
         mockMvc.perform(post("/api/v1/orders/" + orderId + "/reorder")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_REORDER_SUCCESS));
@@ -230,7 +232,7 @@ class OrderControllerTest {
 
         mockMvc.perform(post("/api/v1/orders/" + orderId + "/receipt/send-email")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())

@@ -72,7 +72,7 @@ class NotificationControllerTest {
                 .thenReturn(UnreadCountResponse.builder().unreadCount(3L).build());
 
         ResponseEntity<ApiResponse<UnreadCountResponse>> response =
-                controller.getUnreadCount(tenantId, userId.toString(), null);
+                controller.getUnreadCount(tenantId, (Principal) userId::toString);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
@@ -96,7 +96,7 @@ class NotificationControllerTest {
                 .thenReturn(pageData);
 
         ResponseEntity<ApiResponse<PageResponse<NotificationSummaryResponse>>> response =
-                controller.listNotifications(tenantId, userId.toString(), "MESSAGES", null, 0, 20, null);
+                controller.listNotifications(tenantId, "MESSAGES", null, 0, 20, (Principal) userId::toString);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody().getMessage()).isEqualTo(NotificationMessages.MSG_NOTIFICATIONS_LIST_RETRIEVED);
@@ -115,7 +115,7 @@ class NotificationControllerTest {
         when(getNotificationDetailUseCase.execute(tenantId, userId, notifId)).thenReturn(detail);
 
         ResponseEntity<ApiResponse<NotificationDetailResponse>> response =
-                controller.getNotificationDetail(tenantId, userId.toString(), notifId, null);
+                controller.getNotificationDetail(tenantId, notifId, (Principal) userId::toString);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody().getMessage()).isEqualTo(NotificationMessages.MSG_NOTIFICATION_DETAIL_RETRIEVED);
@@ -134,7 +134,7 @@ class NotificationControllerTest {
         when(markNotificationReadUseCase.execute(tenantId, userId, notifId)).thenReturn(markResponse);
 
         ResponseEntity<ApiResponse<MarkReadResponse>> response =
-                controller.markAsRead(tenantId, userId.toString(), notifId, null);
+                controller.markAsRead(tenantId, notifId, (Principal) userId::toString);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody().getMessage()).isEqualTo(NotificationMessages.MSG_NOTIFICATION_MARKED_READ);
@@ -152,7 +152,7 @@ class NotificationControllerTest {
         when(markAllNotificationsReadUseCase.execute(tenantId, userId)).thenReturn(markAllResponse);
 
         ResponseEntity<ApiResponse<MarkAllReadResponse>> response =
-                controller.markAllAsRead(tenantId, userId.toString(), null);
+                controller.markAllAsRead(tenantId, (Principal) userId::toString);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody().getMessage()).isEqualTo(NotificationMessages.MSG_ALL_NOTIFICATIONS_MARKED_READ);
@@ -163,7 +163,7 @@ class NotificationControllerTest {
     @Test
     @DisplayName("Should throw UNAUTHORIZED when no user identity is present")
     void should_throw_unauthorized_when_no_user() {
-        assertThatThrownBy(() -> controller.getUnreadCount(tenantId, null, null))
+        assertThatThrownBy(() -> controller.getUnreadCount(tenantId, null))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", NotificationErrorCode.UNAUTHORIZED);
     }

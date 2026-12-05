@@ -22,6 +22,10 @@ public interface OrderJpaRepository extends JpaRepository<OrderJpaEntity, UUID> 
 
     List<OrderJpaEntity> findByTenantIdAndUserIdOrderByCreatedAtDesc(UUID tenantId, UUID userId);
 
+    /** Đơn khách vãng lai (chưa gắn hội viên) đặt bằng SĐT người nhận, trừ các trạng thái loại bỏ */
+    List<OrderJpaEntity> findByTenantIdAndUserIdIsNullAndPickupPersonPhoneAndStatusNotIn(
+            UUID tenantId, String pickupPersonPhone, List<String> excludedStatuses);
+
     Page<OrderJpaEntity> findByTenantIdAndUserIdAndStatusInOrderByCreatedAtDesc(
             UUID tenantId, UUID userId, List<String> statuses, Pageable pageable);
 

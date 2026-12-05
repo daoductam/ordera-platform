@@ -38,11 +38,10 @@ public class NotificationController {
     @Operation(summary = "8.1: Lấy số lượng thông báo chưa đọc (render huy hiệu đỏ trên icon chuông)")
     public ResponseEntity<ApiResponse<UnreadCountResponse>> getUnreadCount(
             @RequestHeader(value = "X-Tenant-ID", required = false) UUID tenantIdHeader,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
 
         UUID tenantId = resolveTenantId(tenantIdHeader);
-        UUID userId = resolveUserId(userIdHeader, principal);
+        UUID userId = resolveUserId(principal);
 
         UnreadCountResponse data = getUnreadNotificationCountUseCase.execute(tenantId, userId);
         return ResponseEntity.ok(ApiResponse.ok(NotificationMessages.MSG_UNREAD_COUNT_RETRIEVED, data));
@@ -52,7 +51,6 @@ public class NotificationController {
     @Operation(summary = "8.2: Danh sách thông báo đa danh mục phân trang (Messages hoặc News)")
     public ResponseEntity<ApiResponse<PageResponse<NotificationSummaryResponse>>> listNotifications(
             @RequestHeader(value = "X-Tenant-ID", required = false) UUID tenantIdHeader,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             @RequestParam(value = "type", required = false, defaultValue = "MESSAGES") String type,
             @RequestParam(value = "isRead", required = false) Boolean isRead,
             @RequestParam(value = "page", required = false, defaultValue = "0") int page,
@@ -60,7 +58,7 @@ public class NotificationController {
             Principal principal) {
 
         UUID tenantId = resolveTenantId(tenantIdHeader);
-        UUID userId = resolveUserId(userIdHeader, principal);
+        UUID userId = resolveUserId(principal);
 
         PageResponse<NotificationSummaryResponse> data =
                 getNotificationsListUseCase.execute(tenantId, userId, type, isRead, page, size);
@@ -71,12 +69,11 @@ public class NotificationController {
     @Operation(summary = "8.3: Chi tiết thông báo & tự động đánh dấu đã đọc")
     public ResponseEntity<ApiResponse<NotificationDetailResponse>> getNotificationDetail(
             @RequestHeader(value = "X-Tenant-ID", required = false) UUID tenantIdHeader,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             @PathVariable("id") UUID notificationId,
             Principal principal) {
 
         UUID tenantId = resolveTenantId(tenantIdHeader);
-        UUID userId = resolveUserId(userIdHeader, principal);
+        UUID userId = resolveUserId(principal);
 
         NotificationDetailResponse data = getNotificationDetailUseCase.execute(tenantId, userId, notificationId);
         return ResponseEntity.ok(ApiResponse.ok(NotificationMessages.MSG_NOTIFICATION_DETAIL_RETRIEVED, data));
@@ -86,12 +83,11 @@ public class NotificationController {
     @Operation(summary = "8.4: Đánh dấu một thông báo đã đọc")
     public ResponseEntity<ApiResponse<MarkReadResponse>> markAsRead(
             @RequestHeader(value = "X-Tenant-ID", required = false) UUID tenantIdHeader,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             @PathVariable("id") UUID notificationId,
             Principal principal) {
 
         UUID tenantId = resolveTenantId(tenantIdHeader);
-        UUID userId = resolveUserId(userIdHeader, principal);
+        UUID userId = resolveUserId(principal);
 
         MarkReadResponse data = markNotificationReadUseCase.execute(tenantId, userId, notificationId);
         return ResponseEntity.ok(ApiResponse.ok(NotificationMessages.MSG_NOTIFICATION_MARKED_READ, data));
@@ -101,11 +97,10 @@ public class NotificationController {
     @Operation(summary = "8.5: Đánh dấu tất cả thông báo đã đọc")
     public ResponseEntity<ApiResponse<MarkAllReadResponse>> markAllAsRead(
             @RequestHeader(value = "X-Tenant-ID", required = false) UUID tenantIdHeader,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
 
         UUID tenantId = resolveTenantId(tenantIdHeader);
-        UUID userId = resolveUserId(userIdHeader, principal);
+        UUID userId = resolveUserId(principal);
 
         MarkAllReadResponse data = markAllNotificationsReadUseCase.execute(tenantId, userId);
         return ResponseEntity.ok(ApiResponse.ok(NotificationMessages.MSG_ALL_NOTIFICATIONS_MARKED_READ, data));
@@ -122,8 +117,8 @@ public class NotificationController {
         throw new BusinessException(NotificationErrorCode.TENANT_HEADER_MISSING);
     }
 
-    private UUID resolveUserId(String userIdHeader, Principal principal) {
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+    private UUID resolveUserId(Principal principal) {
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
         if (userId == null) {
             throw new BusinessException(NotificationErrorCode.UNAUTHORIZED);
         }

@@ -4,6 +4,7 @@ import com.ordera.common.context.TenantContext;
 import com.ordera.common.exception.BusinessException;
 import com.ordera.modules.auth.application.port.OtpStoragePort;
 import com.ordera.modules.auth.application.service.JwtTokenProviderService;
+import com.ordera.modules.auth.application.service.MemberAccountProvisioningService;
 import com.ordera.modules.auth.application.usecase.VerifyOtpUseCase;
 import com.ordera.modules.auth.domain.constant.AuthConstants;
 import com.ordera.modules.auth.domain.exception.AuthErrorCode;
@@ -43,6 +44,7 @@ public class VerifyOtpUseCaseImpl implements VerifyOtpUseCase {
     private final MemberProfileRepository memberProfileRepository;
     private final TierDefinitionRepository tierDefinitionRepository;
     private final JwtTokenProviderService jwtTokenProviderService;
+    private final MemberAccountProvisioningService memberAccountProvisioningService;
 
     @Override
     @Transactional
@@ -109,27 +111,24 @@ public class VerifyOtpUseCaseImpl implements VerifyOtpUseCase {
     }
 
     private VerifyOtpResponse resolveUserAndBuildResponse(UUID tenantId, String phoneNumber) {
-        Optional<UserJpaEntity> userOpt = userRepository.findByTenantIdAndPhoneNumber(tenantId, phoneNumber);
-
-        if (userOpt.isEmpty()) {
-            // Người dùng chưa có tài khoản hoặc chưa hoàn thiện hồ sơ -> isProfileComplete = false
-            return VerifyOtpResponse.builder()
-                    .isProfileComplete(false)
-                    .phoneNumber(phoneNumber)
-                    .tempAuthToken("temp_auth_" + UUID.randomUUID())
-                    .build();
+        // SĐT đã xác thực OTP nhưng chưa có tài khoản -> tạo tài khoản chờ hoàn thiện (Figma 02.07 -> 04.04)
+        Optional<UserJpaEntity> existingUser = userRepository.findByTenantIdAndPhoneNumber(tenantId, phoneNumber);
+        UserJpaEntity user = existingUser
+                .orElseGet(() -> memberAccountProvisioningService.createPendingMember(tenantId, phoneNumber));
+        if (existingUser.isPresent()) {
+            // Tài khoản cũ có thể thiếu hồ sơ loyalty -> bổ sung hạng New
+            memberAccountProvisioningService.createMemberProfile(tenantId, user.getId(), phoneNumber, null);
         }
-
-        UserJpaEntity user = userOpt.get();
         user.setPhoneVerified(true);
         user.setLastLoginAt(Instant.now());
         userRepository.save(user);
+        memberAccountProvisioningService.publishPhoneVerified(tenantId, user);
 
         TokenPair tokenPair = jwtTokenProviderService.generateTokenPair(user.getId(), tenantId, user.getRole());
         AuthUserResponse authUser = buildAuthUserResponse(tenantId, user);
 
         return VerifyOtpResponse.builder()
-                .isProfileComplete(true)
+                .isProfileComplete(memberAccountProvisioningService.isProfileComplete(user))
                 .accessToken(tokenPair.getAccessToken())
                 .refreshToken(tokenPair.getRefreshToken())
                 .tokenType(tokenPair.getTokenType())

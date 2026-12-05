@@ -27,6 +27,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -48,12 +49,14 @@ public class CartService {
     private final StoreRepository storeRepository;
     private final OrderDtoMapper orderDtoMapper;
 
+    private static final int MAX_ITEM_QUANTITY = 99;
+
     /**
      * Lấy chi tiết giỏ hàng hiện tại (API 6.1).
      */
     @Transactional
-    public CartResponse getMyCart(UUID tenantId, UUID userId, UUID storeId) {
-        Cart cart = getOrCreateCartDomain(tenantId, userId, storeId);
+    public CartResponse getMyCart(UUID tenantId, UUID userId, UUID guestCartId, UUID storeId) {
+        Cart cart = getOrCreateCartDomain(tenantId, userId, guestCartId, storeId);
         return buildCartResponse(tenantId, cart);
     }
 
@@ -61,7 +64,7 @@ public class CartService {
      * Thêm món ăn vào giỏ kèm modifiers (API 6.2).
      */
     @Transactional
-    public CartResponse addItem(UUID tenantId, UUID userId, AddCartItemRequest request) {
+    public CartResponse addItem(UUID tenantId, UUID userId, UUID guestCartId, AddCartItemRequest request) {
         if (request.getQuantity() < 1 || request.getQuantity() > 99) {
             throw new BusinessException(OrderErrorCode.INVALID_QUANTITY);
         }
@@ -74,7 +77,7 @@ public class CartService {
         }
 
         UUID storeId = request.getStoreId() != null ? request.getStoreId() : product.getTenantId();
-        Cart cart = getOrCreateCartDomain(tenantId, userId, storeId);
+        Cart cart = getOrCreateCartDomain(tenantId, userId, guestCartId, storeId);
 
         List<ProductModifierJpaEntity> modifiers = Collections.emptyList();
         if (request.getSelectedModifierIds() != null && !request.getSelectedModifierIds().isEmpty()) {
@@ -136,12 +139,12 @@ public class CartService {
      * Cập nhật số lượng (+/-) hoặc xóa món khỏi giỏ (API 6.3).
      */
     @Transactional
-    public CartResponse updateItemQuantity(UUID tenantId, UUID userId, UUID itemId, int quantity) {
+    public CartResponse updateItemQuantity(UUID tenantId, UUID userId, UUID guestCartId, UUID itemId, int quantity) {
         if (quantity < 0 || quantity > 99) {
             throw new BusinessException(OrderErrorCode.INVALID_QUANTITY);
         }
 
-        Cart cart = getOrCreateCartDomain(tenantId, userId, null);
+        Cart cart = getOrCreateCartDomain(tenantId, userId, guestCartId, null);
         CartItem item = cart.getItems().stream()
                 .filter(i -> i.getId().equals(itemId))
                 .findFirst()
@@ -164,20 +167,20 @@ public class CartService {
     }
 
     @Transactional
-    public CartResponse deleteItem(UUID tenantId, UUID userId, UUID itemId) {
-        return updateItemQuantity(tenantId, userId, itemId, 0);
+    public CartResponse deleteItem(UUID tenantId, UUID userId, UUID guestCartId, UUID itemId) {
+        return updateItemQuantity(tenantId, userId, guestCartId, itemId, 0);
     }
 
     /**
      * Cập nhật ghi chú dị ứng / lưu ý đặc biệt (API 6.4).
      */
     @Transactional
-    public CartResponse updateComment(UUID tenantId, UUID userId, String comment) {
+    public CartResponse updateComment(UUID tenantId, UUID userId, UUID guestCartId, String comment) {
         if (comment != null && comment.length() > OrderConstants.MAX_ALLERGY_NOTE_LENGTH) {
             throw new BusinessException(OrderErrorCode.COMMENT_TOO_LONG);
         }
 
-        Cart cart = getOrCreateCartDomain(tenantId, userId, null);
+        Cart cart = getOrCreateCartDomain(tenantId, userId, guestCartId, null);
         cart.setComment(comment);
         recalculateAndPersist(tenantId, cart);
         return buildCartResponse(tenantId, cart);
@@ -203,19 +206,92 @@ public class CartService {
         log.info("Cleared cart {} for user {} in tenant {}", cartId, userId, tenantId);
     }
 
-    private Cart getOrCreateCartDomain(UUID tenantId, UUID userId, UUID storeId) {
+    /**
+     * Xác định giỏ hàng của người gọi:
+     * - Hội viên: giỏ theo userId; nếu kèm X-Cart-ID của giỏ khách vãng lai thì nhận/gộp giỏ đó (đăng nhập giữa chừng).
+     * - Khách vãng lai: giỏ theo X-Cart-ID (chỉ giỏ chưa gắn hội viên, tránh truy cập giỏ người khác).
+     * - Không tìm thấy: tạo giỏ mới.
+     */
+    private Cart getOrCreateCartDomain(UUID tenantId, UUID userId, UUID guestCartId, UUID storeId) {
+        Optional<Cart> guestCart = findGuestCart(tenantId, guestCartId);
+
         if (userId != null) {
-            Optional<Cart> cached = redisCartStorage.getCartByUserId(tenantId, userId);
-            if (cached.isPresent()) {
-                return cached.get();
+            Optional<Cart> memberCart = findMemberCart(tenantId, userId);
+            if (guestCart.isPresent()) {
+                return claimGuestCart(tenantId, userId, memberCart, guestCart.get());
             }
-            Optional<CartJpaEntity> dbCart = cartJpaRepository.findByTenantIdAndUserId(tenantId, userId);
-            if (dbCart.isPresent()) {
-                Cart loaded = buildCartFromEntity(dbCart.get());
-                redisCartStorage.saveCart(loaded);
-                return loaded;
+            if (memberCart.isPresent()) {
+                return memberCart.get();
+            }
+        } else if (guestCart.isPresent()) {
+            return guestCart.get();
+        }
+
+        return createCart(tenantId, userId, storeId);
+    }
+
+    private Optional<Cart> findMemberCart(UUID tenantId, UUID userId) {
+        Optional<Cart> cached = redisCartStorage.getCartByUserId(tenantId, userId);
+        if (cached.isPresent()) {
+            return cached;
+        }
+        return cartJpaRepository.findByTenantIdAndUserId(tenantId, userId).map(entity -> {
+            Cart loaded = buildCartFromEntity(entity);
+            redisCartStorage.saveCart(loaded);
+            return loaded;
+        });
+    }
+
+    private Optional<Cart> findGuestCart(UUID tenantId, UUID guestCartId) {
+        if (guestCartId == null) {
+            return Optional.empty();
+        }
+        return redisCartStorage.getCartById(tenantId, guestCartId)
+                .or(() -> loadCartFromDatabase(tenantId, guestCartId))
+                .filter(cart -> cart.getUserId() == null);
+    }
+
+    /**
+     * Khách thêm món rồi mới đăng nhập: chưa có giỏ hội viên thì nhận luôn giỏ khách,
+     * đã có thì gộp món của giỏ khách vào giỏ hội viên và xoá giỏ khách.
+     */
+    private Cart claimGuestCart(UUID tenantId, UUID userId, Optional<Cart> memberCart, Cart guestCart) {
+        if (memberCart.isEmpty()) {
+            guestCart.setUserId(userId);
+            cartJpaRepository.findByIdAndTenantId(guestCart.getId(), tenantId).ifPresent(entity -> {
+                entity.setUserId(userId);
+                cartJpaRepository.save(entity);
+            });
+            recalculateAndPersist(tenantId, guestCart);
+            log.info("User {} claimed guest cart {} in tenant {}", userId, guestCart.getId(), tenantId);
+            return guestCart;
+        }
+
+        Cart target = memberCart.get();
+        for (CartItem guestItem : guestCart.getItems()) {
+            Optional<CartItem> sameItem = target.getItems().stream()
+                    .filter(item -> item.getProductId().equals(guestItem.getProductId())
+                            && areModifiersEqual(item.getSelectedModifierIds(), guestItem.getSelectedModifierIds()))
+                    .findFirst();
+            if (sameItem.isPresent()) {
+                CartItem existing = sameItem.get();
+                int mergedQty = Math.min(MAX_ITEM_QUANTITY, existing.getQuantity() + guestItem.getQuantity());
+                existing.setSubtotalPrice(existing.getSubtotalPrice()
+                        .divide(BigDecimal.valueOf(existing.getQuantity()), 2, RoundingMode.HALF_UP)
+                        .multiply(BigDecimal.valueOf(mergedQty)));
+                existing.setQuantity(mergedQty);
+            } else {
+                guestItem.setCartId(target.getId());
+                target.getItems().add(guestItem);
             }
         }
+        recalculateAndPersist(tenantId, target);
+        clearCart(tenantId, guestCart.getId(), null);
+        log.info("Merged guest cart {} into cart {} of user {}", guestCart.getId(), target.getId(), userId);
+        return target;
+    }
+
+    private Cart createCart(UUID tenantId, UUID userId, UUID storeId) {
 
         UUID finalStoreId = storeId;
         if (finalStoreId == null) {

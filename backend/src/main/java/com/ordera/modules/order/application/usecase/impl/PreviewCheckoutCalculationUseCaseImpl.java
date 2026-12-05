@@ -52,6 +52,10 @@ public class PreviewCheckoutCalculationUseCaseImpl implements PreviewCheckoutCal
         if (cart.getItems() == null || cart.getItems().isEmpty()) {
             throw new BusinessException(OrderErrorCode.CART_EMPTY);
         }
+        if (!cart.isOwnedBy(userId)) {
+            // Không cho checkout/preview giỏ của người khác (chống IDOR qua cartId)
+            throw new BusinessException(OrderErrorCode.CART_NOT_FOUND);
+        }
 
         BigDecimal subtotal = cart.getSubtotalAmount() != null ? cart.getSubtotalAmount() : BigDecimal.ZERO;
         BigDecimal safeTip = request.getTipAmount() != null ? request.getTipAmount() : BigDecimal.ZERO;

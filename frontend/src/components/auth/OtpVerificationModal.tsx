@@ -10,7 +10,10 @@ export interface OtpVerificationModalProps {
   recipientText: string;
   showChannelSelectFirst?: boolean;
   onVerificationSuccess: () => void;
-  onVerifyOtp?: (otp: string) => Promise<boolean>;
+  /** Trả về `true` nếu hợp lệ, hoặc chuỗi lỗi từ backend để hiển thị. */
+  onVerifyOtp?: (otp: string) => Promise<true | string>;
+  /** Gọi khi bấm [Getcode] ở bước chọn kênh. Trả về `true` hoặc chuỗi lỗi. */
+  onRequestCode?: (channel: OtpChannel) => Promise<true | string>;
 }
 
 export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
@@ -22,6 +25,7 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
   showChannelSelectFirst = false,
   onVerificationSuccess,
   onVerifyOtp,
+  onRequestCode,
 }) => {
   const [stage, setStage] = useState<"CHANNEL" | "INPUT" | "CHECKING" | "SUCCESS">(
     showChannelSelectFirst ? "CHANNEL" : "INPUT"
@@ -29,6 +33,7 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
   const [selectedChannel, setSelectedChannel] = useState<OtpChannel>(initialChannel);
   const [otpValue, setOtpValue] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isRequestingCode, setIsRequestingCode] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -40,8 +45,19 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSelectChannelDone = () => {
+  // Figma 03.04: chỉ gửi OTP khi người dùng đã chọn kênh và bấm [Getcode]
+  const handleSelectChannelDone = async () => {
     if (onChangeChannel) onChangeChannel(selectedChannel);
+    if (onRequestCode) {
+      setIsRequestingCode(true);
+      setErrorMessage(null);
+      const result = await onRequestCode(selectedChannel);
+      setIsRequestingCode(false);
+      if (result !== true) {
+        setErrorMessage(result || "Gửi mã OTP thất bại.");
+        return;
+      }
+    }
     setStage("INPUT");
   };
 
@@ -50,12 +66,12 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
       setStage("CHECKING");
       setErrorMessage(null);
       if (onVerifyOtp) {
-        const ok = await onVerifyOtp(otpValue);
-        if (ok) {
+        const result = await onVerifyOtp(otpValue);
+        if (result === true) {
           setStage("SUCCESS");
         } else {
           setStage("INPUT");
-          setErrorMessage("Mã OTP không chính xác hoặc đã hết hạn.");
+          setErrorMessage(result || "Mã OTP không chính xác hoặc đã hết hạn.");
         }
       } else {
         setTimeout(() => {
@@ -124,11 +140,15 @@ export const OtpVerificationModal: React.FC<OtpVerificationModalProps> = ({
               <button
                 type="button"
                 onClick={handleSelectChannelDone}
-                className="py-3 bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-black rounded-2xl shadow-sm transition-all"
+                disabled={isRequestingCode}
+                className="py-3 bg-amber-400 hover:bg-amber-500 disabled:opacity-60 text-slate-950 text-xs font-black rounded-2xl shadow-sm transition-all"
               >
-                Get code
+                {isRequestingCode ? "Sending..." : "Get code"}
               </button>
             </div>
+            {errorMessage && (
+              <p className="text-xs text-red-500 font-bold animate-in fade-in">{errorMessage}</p>
+            )}
           </div>
         )}
 

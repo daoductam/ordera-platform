@@ -1,16 +1,27 @@
 import { test, expect } from "@playwright/test";
+import { MEMBER_STORAGE_STATE } from "./support/constants";
 
 test.describe("Phân hệ 06 & 08: Giỏ hàng, Checkout & Áp mã ưu đãi (Prototype 06.06 - 06.10 & 08.01 - 08.12)", () => {
+  // Checkout cần giỏ hàng gắn với hội viên (BE chưa hỗ trợ giỏ hàng cho khách vãng lai)
+  test.use({ storageState: MEMBER_STORAGE_STATE });
+
   test("thêm món, tùy biến ghi chú giỏ hàng, mở Drawer ưu đãi và hoàn tất gửi biên nhận điện tử E-Receipt", async ({ page }) => {
-    // 1. Mở trang chủ thực đơn
+    // 1. Mở trang chủ thực đơn, chờ AuthContext tải giỏ hàng của hội viên từ server
+    const cartLoaded = page.waitForResponse(
+      (resp) => resp.url().includes("/api/v1/cart?") && resp.request().method() === "GET"
+    );
     await page.goto("/");
     await expect(page.locator("text=Linn Sushi Sentrum")).toBeVisible({ timeout: 10000 });
+    expect((await cartLoaded).status()).toBe(200);
 
-    // 2. Thêm món vào giỏ hàng
+    // 2. Thêm món vào giỏ hàng — BE phải trả 201 kèm cart thật
     const addBtn = page.locator("button:has(svg.lucide-plus)").first();
     await expect(addBtn).toBeVisible({ timeout: 5000 });
+    const addItemRes = page.waitForResponse(
+      (resp) => resp.url().includes("/api/v1/cart/items") && resp.request().method() === "POST"
+    );
     await addBtn.click();
-    await page.waitForTimeout(500);
+    expect((await addItemRes).status()).toBe(201);
 
     // 3. Điều hướng tới giỏ hàng /cart (Figma 06.06 Giỏ hàng · Đặt lại)
     await page.goto("/cart");
@@ -67,10 +78,14 @@ test.describe("Phân hệ 06 & 08: Giỏ hàng, Checkout & Áp mã ưu đãi (Pr
       await closeDrawerBtn.click();
     }
 
-    // 13. Nhấn nút Pay để kích hoạt gửi biên nhận điện tử E-Receipt (Figma 06.08 - 06.10)
-    const payBtn = page.getByRole("button", { name: /Pay\s+\d+/i }).or(page.getByRole("button", { name: /Pay/i }));
-    await expect(payBtn.first()).toBeVisible();
+    // 13. Nhấn nút Pay — BE phải tạo đơn thật (201) trước khi hiện E-Receipt (Figma 06.08 - 06.10)
+    const payBtn = page.getByRole("button", { name: /Pay/i });
+    await expect(payBtn.first()).toBeEnabled({ timeout: 10000 });
+    const checkoutRes = page.waitForResponse(
+      (resp) => resp.url().endsWith("/api/v1/orders/checkout") && resp.request().method() === "POST"
+    );
     await payBtn.first().click();
+    expect((await checkoutRes).status()).toBe(201);
 
     // 14. Kiểm tra Modal Electronic Receipt (Figma 06.08)
     const receiptModalTitle = page.getByRole("heading", { name: /Electronic Receipt/i });

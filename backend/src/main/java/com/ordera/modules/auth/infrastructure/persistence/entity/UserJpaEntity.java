@@ -24,10 +24,10 @@ public class UserJpaEntity extends BaseTenantAuditEntity {
     @Column(name = "phone_number", nullable = false, length = 32)
     private String phoneNumber;
 
-    @Column(name = "email", nullable = false)
+    @Column(name = "email")
     private String email;
 
-    @Column(name = "full_name", nullable = false, length = 128)
+    @Column(name = "full_name", length = 128)
     private String fullName;
 
     @Column(name = "password_hash")

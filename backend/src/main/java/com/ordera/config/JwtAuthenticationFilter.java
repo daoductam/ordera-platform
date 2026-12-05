@@ -1,6 +1,7 @@
 package com.ordera.config;
 
 import com.ordera.common.context.TenantContext;
+import com.ordera.common.context.TenantInterceptor;
 import com.ordera.common.util.SecurityUtils;
 import com.ordera.modules.auth.application.port.TokenBlacklistPort;
 import com.ordera.modules.auth.application.service.JwtTokenProviderService;
@@ -22,10 +23,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * Filter xác thực JSON Web Token (JWT) và thiết lập SecurityContext cho mỗi HTTP request.
- * Hỗ trợ xác thực qua Bearer Token hoặc X-User-ID (chế độ kiểm thử dev/swagger).
+ * Chỉ xác thực qua Bearer Token; danh tính không bao giờ lấy từ header do client tự khai báo.
+ * Token chỉ có hiệu lực trong đúng tenant đã cấp (chặn dùng token tenant A với X-Tenant-ID của tenant B).
  */
 @Slf4j
 @Component
@@ -45,13 +48,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             if (authHeader != null && authHeader.startsWith("Bearer ")) {
                 String token = authHeader.substring(7).trim();
                 if (!token.isEmpty()) {
-                    processBearerToken(token);
-                }
-            } else {
-                // Hỗ trợ kiểm thử trực tiếp trên Swagger UI / Dev qua Header X-User-ID
-                String userIdHeader = request.getHeader("X-User-ID");
-                if (userIdHeader != null && !userIdHeader.isBlank()) {
-                    processUserIdHeader(userIdHeader);
+                    processBearerToken(token, request.getHeader(TenantInterceptor.TENANT_HEADER));
                 }
             }
         } catch (Exception e) {
@@ -62,7 +59,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private void processBearerToken(String token) {
+    private void processBearerToken(String token, String tenantHeader) {
         String jti = jwtTokenProviderService.extractJti(token);
         if (tokenBlacklistPort.isBlacklisted(jti)) {
             log.warn("Rejected blacklisted JWT token jti: {}", jti);
@@ -74,27 +71,28 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         String role = claims.get(AuthConstants.CLAIM_ROLE, String.class);
         String tenantIdStr = claims.get(AuthConstants.CLAIM_TENANT_ID, String.class);
 
-        if (subject != null) {
-            List<SimpleGrantedAuthority> authorities = role != null
-                    ? List.of(new SimpleGrantedAuthority("ROLE_" + role))
-                    : Collections.emptyList();
-
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(subject, null, authorities);
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-
-            if (tenantIdStr != null && TenantContext.getTenantId() == null) {
-                SecurityUtils.parseUuid(tenantIdStr).ifPresent(TenantContext::setTenantId);
-            }
+        if (subject == null) {
+            return;
         }
-    }
 
-    private void processUserIdHeader(String userIdHeader) {
-        SecurityUtils.parseUuid(userIdHeader).ifPresent(userId -> {
-            UsernamePasswordAuthenticationToken authentication =
-                    new UsernamePasswordAuthenticationToken(userId.toString(), null,
-                            List.of(new SimpleGrantedAuthority("ROLE_CUSTOMER")));
-            SecurityContextHolder.getContext().setAuthentication(authentication);
-        });
+        UUID tokenTenantId = SecurityUtils.parseUuid(tenantIdStr).orElse(null);
+        // TenantInterceptor chạy sau filter nên đọc trực tiếp header X-Tenant-ID của request
+        UUID requestTenantId = SecurityUtils.parseUuid(tenantHeader).orElse(null);
+        if (tokenTenantId != null && requestTenantId != null && !tokenTenantId.equals(requestTenantId)) {
+            log.warn("Rejected JWT of tenant {} used for tenant {}", tokenTenantId, requestTenantId);
+            return;
+        }
+
+        List<SimpleGrantedAuthority> authorities = role != null
+                ? List.of(new SimpleGrantedAuthority("ROLE_" + role))
+                : Collections.emptyList();
+
+        UsernamePasswordAuthenticationToken authentication =
+                new UsernamePasswordAuthenticationToken(subject, null, authorities);
+        SecurityContextHolder.getContext().setAuthentication(authentication);
+
+        if (tokenTenantId != null && requestTenantId == null) {
+            TenantContext.setTenantId(tokenTenantId);
+        }
     }
 }

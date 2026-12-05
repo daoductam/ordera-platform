@@ -1,16 +1,18 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { ChevronLeft } from "lucide-react";
 import type { VoucherItem, LoyaltyGiftItem } from "@/types/reward";
 import { MyRewardsView } from "@/components/rewards/MyRewardsView";
 import { GetMoreRewardsView } from "@/components/rewards/GetMoreRewardsView";
+import type { CatalogVoucherItem, CatalogGiftItem } from "@/components/rewards/GetMoreRewardsView";
 import { EmptyRewardsView } from "@/components/rewards/EmptyRewardsView";
 import { apiService } from "@/services/apiService";
 import { useAuth } from "@/context/AuthContext";
+import { GuestLoginPrompt } from "@/components/auth/GuestLoginPrompt";
 
 export const RewardsPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, isAuthenticated } = useAuth();
+  const { user, isAuthenticated, refreshProfile } = useAuth();
 
   // Tab chính: My Rewards (07.03/07.07/07.08) hoặc Get More Rewards (07.04)
   const [activeTab, setActiveTab] = useState<"myRewards" | "getMore">("myRewards");
@@ -31,6 +33,72 @@ export const RewardsPage: React.FC = () => {
   // Toggle mô phỏng trạng thái trống (Figma 07.05 & 07.06)
   const [simulateEmpty, setSimulateEmpty] = useState(false);
 
+  // Catalog đổi điểm (Figma 07.04) lấy từ GET /rewards/catalog
+  const [catalogVouchers, setCatalogVouchers] = useState<CatalogVoucherItem[]>([]);
+  const [catalogGifts, setCatalogGifts] = useState<CatalogGiftItem[]>([]);
+  const [redeemingId, setRedeemingId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  const formatExpiry = (iso?: string) =>
+    iso ? new Date(iso).toLocaleDateString("en-GB") : "";
+
+  /** Tải ví + catalog + điểm từ BE. Gọi lại sau mỗi lần đổi điểm để số liệu luôn khớp server. */
+  const loadRewards = useCallback(async () => {
+    const [walletRes, catalogRes] = await Promise.all([
+      apiService.getMyWallet(),
+      apiService.getRewardCatalog(),
+    ]);
+
+    setMyVouchers(
+      walletRes.data.vouchers.map((v) => ({
+        id: v.id,
+        code: v.code,
+        title: v.title,
+        description: v.description || "",
+        discountType: v.discountType === "PERCENT" ? "percent" : "fixed",
+        discountValue: v.discountValue,
+        minOrderValue: v.minOrderValue,
+        expiryDate: formatExpiry(v.validTo),
+        isRedeemed: v.status === "USED",
+      }))
+    );
+    setMyGifts(
+      walletRes.data.gifts.map((g) => ({
+        id: g.id,
+        title: g.title,
+        description: g.description,
+        tag: "Gift",
+        quantityLeft: 1,
+        image: g.imageUrl,
+        isRedeemed: g.status === "USED",
+      }))
+    );
+
+    setCurrentPoints(catalogRes.data.memberAvailablePoints);
+    setCatalogVouchers(
+      catalogRes.data.vouchers.map((v) => ({
+        id: v.id,
+        title: v.title,
+        description: v.description || "",
+        discountValue: v.discountValue,
+        discountType: v.discountType === "PERCENT" ? "percent" : "fixed",
+        pointsCost: v.pointsCost,
+        minOrderValue: v.minOrderValue,
+        expiryDate: formatExpiry(v.validTo),
+      }))
+    );
+    setCatalogGifts(
+      catalogRes.data.gifts.map((g) => ({
+        id: g.id,
+        title: g.title,
+        description: g.description,
+        pointsCost: g.pointsCost,
+        quantityLeft: g.stockQuantity,
+        imageUrl: g.imageUrl,
+      }))
+    );
+  }, []);
+
   useEffect(() => {
     if (!isAuthenticated) {
       setMyVouchers([]);
@@ -39,42 +107,17 @@ export const RewardsPage: React.FC = () => {
     }
 
     let isMounted = true;
-    const loadRewards = async () => {
-      try {
-        const [vouchRes, profRes] = await Promise.allSettled([
-          apiService.getMyVouchers(),
-          apiService.getProfile(),
-        ]);
-
-        if (!isMounted) return;
-
-        if (vouchRes.status === "fulfilled" && vouchRes.value.success && vouchRes.value.data.length > 0) {
-          const mapped: VoucherItem[] = vouchRes.value.data.map((v) => ({
-            id: v.id,
-            code: v.code,
-            title: v.title,
-            description: v.description || "",
-            discountType: v.discountType === "PERCENT" ? "percent" : "fixed",
-            discountValue: v.discountValue,
-            minOrderValue: v.minOrderValue,
-            expiryDate: v.validTo ? new Date(v.validTo).toLocaleDateString("en-GB") : "3 dec 2026",
-            isRedeemed: v.status === "USED",
-          }));
-          setMyVouchers(mapped);
+    loadRewards()
+      .then(() => isMounted && setLoadError(null))
+      .catch((err) => {
+        if (isMounted) {
+          setLoadError(err instanceof Error ? err.message : "Không tải được ưu đãi");
         }
-
-        if (profRes.status === "fulfilled" && profRes.value.success && profRes.value.data) {
-          setCurrentPoints(profRes.value.data.currentPoints);
-        }
-      } catch (err) {
-        console.warn("[RewardsPage] loadRewards warning:", err);
-      }
-    };
-    loadRewards();
+      });
     return () => {
       isMounted = false;
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, loadRewards]);
 
   // Áp dụng voucher -> Chuyển sang 07.08
   const handleApplyVoucher = (voucher: VoucherItem) => {
@@ -86,64 +129,32 @@ export const RewardsPage: React.FC = () => {
     setAppliedVoucherId(null);
   };
 
-  // Đổi voucher bằng điểm ở tab Get More Rewards (Figma 07.04)
-  const handleRedeemVoucher = async (item: {
-    id: string;
-    title: string;
-    discountValue: number;
-    discountType: "fixed" | "percent";
-    pointsCost: number;
-  }) => {
-    if (currentPoints >= item.pointsCost) {
-      try {
-        await apiService.redeemReward(item.id);
-      } catch (err) {
-        console.warn("[RewardsPage] redeemReward error:", err);
-      }
-      setCurrentPoints((prev) => prev - item.pointsCost);
-      const newVouch: VoucherItem = {
-        id: `redeemed-${Date.now()}`,
-        code: `SAVE${item.discountValue}`,
-        title: item.title,
-        description:
-          item.discountType === "fixed"
-            ? `Giảm ${item.discountValue} NOK giá trị cho Order của bạn`
-            : `Giảm ${item.discountValue}% giá trị cho đơn hàng của bạn`,
-        discountType: item.discountType,
-        discountValue: item.discountValue,
-        minOrderValue: item.discountType === "fixed" ? 250 : 0,
-        expiryDate: "3 dec 2025",
-        isRedeemed: false,
-      };
-      setMyVouchers((prev) => [newVouch, ...prev]);
+  /** Gọi API đổi điểm; chỉ báo thành công khi BE xác nhận, sau đó tải lại ví + điểm từ server. */
+  const redeem = async (
+    item: { id: string; title: string; pointsCost: number },
+    call: (id: string) => Promise<unknown>
+  ) => {
+    if (currentPoints < item.pointsCost || redeemingId) return;
+    setRedeemingId(item.id);
+    try {
+      await call(item.id);
+      await Promise.all([loadRewards(), refreshProfile()]);
       alert(`Đổi thành công: ${item.title} (-${item.pointsCost} Points)!`);
       setActiveTab("myRewards");
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Đổi thưởng thất bại");
+    } finally {
+      setRedeemingId(null);
     }
   };
 
+  // Đổi voucher bằng điểm ở tab Get More Rewards (Figma 07.04)
+  const handleRedeemVoucher = (item: { id: string; title: string; pointsCost: number }) =>
+    redeem(item, apiService.redeemReward);
+
   // Đổi quà tặng bằng điểm ở tab Get More Rewards (Figma 07.04)
-  const handleRedeemGift = (item: {
-    id: string;
-    title: string;
-    pointsCost: number;
-  }) => {
-    if (currentPoints >= item.pointsCost) {
-      setCurrentPoints((prev) => prev - item.pointsCost);
-      const newGift: LoyaltyGiftItem = {
-        id: `gift-${Date.now()}`,
-        title: item.title,
-        description: "Phần này mô tả món quà tặng và lưu ý mà Admin thêm vào",
-        tag: "Gift",
-        pointsCost: item.pointsCost,
-        quantityLeft: 9,
-        image:
-          "https://images.unsplash.com/photo-1577937927133-66ef06acdf18?w=160&auto=format&fit=crop&q=80",
-      };
-      setMyGifts((prev) => [newGift, ...prev]);
-      alert(`Đổi thành công: ${item.title} (-${item.pointsCost} Points)!`);
-      setActiveTab("myRewards");
-    }
-  };
+  const handleRedeemGift = (item: { id: string; title: string; pointsCost: number }) =>
+    redeem(item, apiService.redeemGift);
 
   return (
     <div className="bg-slate-900 min-h-screen flex flex-col items-center">
@@ -201,7 +212,7 @@ export const RewardsPage: React.FC = () => {
             }`}
           >
             Get More Rewards
-            {activeTab === "getMore" && (
+            {isAuthenticated && activeTab === "getMore" && (
               <span className="absolute bottom-0 left-6 right-6 h-0.5 bg-[#E5A93C] rounded-full" />
             )}
           </button>
@@ -218,8 +229,20 @@ export const RewardsPage: React.FC = () => {
 
         {/* NỘI DUNG CHÍNH */}
         <div className="p-4 flex-1">
+          {loadError && (
+            <p role="alert" className="mb-3 text-xs font-bold text-red-500">
+              {loadError}
+            </p>
+          )}
+          {/* Khách vãng lai: ví & kho đổi điểm cần đăng nhập (API yêu cầu JWT) */}
+          {!isAuthenticated && (
+            <GuestLoginPrompt
+              title="Đăng nhập để xem ưu đãi"
+              description="Voucher, quà tặng và kho đổi điểm gắn với tài khoản hội viên. Đăng nhập bằng số điện thoại để xem và đổi thưởng."
+            />
+          )}
           {/* 1. TAB MY REWARDS */}
-          {activeTab === "myRewards" &&
+          {isAuthenticated && activeTab === "myRewards" &&
             (simulateEmpty ? (
               // Trạng thái trống của My Rewards (Figma 07.05)
               <EmptyRewardsView
@@ -270,6 +293,9 @@ export const RewardsPage: React.FC = () => {
                 }}
                 onRedeemVoucher={handleRedeemVoucher}
                 onRedeemGift={handleRedeemGift}
+                redeemableVouchers={catalogVouchers}
+                redeemableGifts={catalogGifts}
+                redeemingId={redeemingId}
               />
             ))}
         </div>

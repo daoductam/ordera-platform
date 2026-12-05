@@ -21,6 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.springframework.context.ApplicationEventPublisher;
+import com.ordera.modules.auth.application.service.MemberAccountProvisioningService;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
@@ -58,9 +60,11 @@ class VerifyRegisterOtpUseCaseTest {
     @BeforeEach
     void setUp() {
         TenantContext.setTenantId(tenantId);
+        MemberAccountProvisioningService provisioningService = new MemberAccountProvisioningService(
+                userRepository, memberProfileRepository, tierDefinitionRepository, mock(ApplicationEventPublisher.class));
         verifyRegisterOtpUseCase = new VerifyRegisterOtpUseCaseImpl(
                 userRepository, memberProfileRepository, tierDefinitionRepository,
-                otpStoragePort, jwtTokenProviderService);
+                otpStoragePort, jwtTokenProviderService, provisioningService);
     }
 
     @AfterEach
@@ -131,8 +135,6 @@ class VerifyRegisterOtpUseCaseTest {
                 .build();
 
         when(otpStoragePort.getOtp(tenantId, request.getEmail())).thenReturn(Optional.of("387505"));
-        when(userRepository.existsByTenantIdAndPhoneNumber(tenantId, request.getPhoneNumber())).thenReturn(false);
-        when(userRepository.existsByTenantIdAndEmail(tenantId, request.getEmail())).thenReturn(false);
         when(tierDefinitionRepository.findByTenantIdAndTierOrder(tenantId, 1)).thenReturn(Optional.of(newTier));
 
         TierDefinitionJpaEntity silverTier = TierDefinitionJpaEntity.builder()

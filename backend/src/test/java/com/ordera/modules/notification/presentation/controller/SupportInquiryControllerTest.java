@@ -1,5 +1,7 @@
 package com.ordera.modules.notification.presentation.controller;
 
+
+import java.security.Principal;
 import com.ordera.common.api.ApiResponse;
 import com.ordera.common.context.TenantContext;
 import com.ordera.modules.notification.application.usecase.SubmitMissingPointsInquiryUseCase;
@@ -71,7 +73,7 @@ class SupportInquiryControllerTest {
         when(submitMissingPointsInquiryUseCase.execute(tenantId, userId, request)).thenReturn(responseData);
 
         ResponseEntity<ApiResponse<SubmitInquiryResponse>> response =
-                controller.submitMissingPointsInquiry(tenantId, userId.toString(), request, null);
+                controller.submitMissingPointsInquiry(tenantId, request, (Principal) userId::toString);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(response.getBody()).isNotNull();

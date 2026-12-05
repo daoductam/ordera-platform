@@ -70,7 +70,7 @@ public class ReorderPastOrderUseCaseImpl implements ReorderPastOrderUseCase {
                     .specialInstructions(item.getSpecialInstruction())
                     .build();
 
-            cartResponse = cartService.addItem(tenantId, userId, addReq);
+            cartResponse = cartService.addItem(tenantId, userId, null, addReq);
         }
 
         return ReorderResponse.builder()

@@ -22,6 +22,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.springframework.context.ApplicationEventPublisher;
+import com.ordera.modules.auth.application.service.MemberAccountProvisioningService;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
@@ -62,9 +64,11 @@ class VerifyOtpUseCaseTest {
     @BeforeEach
     void setUp() {
         TenantContext.setTenantId(tenantId);
+        MemberAccountProvisioningService provisioningService = new MemberAccountProvisioningService(
+                userRepository, memberProfileRepository, tierDefinitionRepository, mock(ApplicationEventPublisher.class));
         verifyOtpUseCase = new VerifyOtpUseCaseImpl(
                 otpStoragePort, userRepository, otpAuditLogRepository,
-                memberProfileRepository, tierDefinitionRepository, jwtTokenProviderService);
+                memberProfileRepository, tierDefinitionRepository, jwtTokenProviderService, provisioningService);
     }
 
     @AfterEach
@@ -114,20 +118,42 @@ class VerifyOtpUseCaseTest {
     }
 
     @Test
-    @DisplayName("should return isProfileComplete = false when user has no existing record")
-    void should_returnProfileIncomplete_when_userNotFound() {
+    @DisplayName("should create pending member, issue JWT and return isProfileComplete = false when phone is new")
+    void should_createPendingMemberAndIssueTokens_when_userNotFound() {
+        // Arrange
+        UUID newUserId = UUID.randomUUID();
+        TierDefinitionJpaEntity newTier = TierDefinitionJpaEntity.builder().tierName("New").tierOrder(1).build();
+        newTier.setId(UUID.randomUUID());
+        TokenPair tokenPair = TokenPair.builder()
+                .accessToken("pending-access").refreshToken("pending-refresh")
+                .tokenType("Bearer").expiresIn(900L).build();
+
         when(otpStoragePort.getAttempts(tenantId, phoneNumber)).thenReturn(0);
         when(otpStoragePort.getOtp(tenantId, phoneNumber)).thenReturn(Optional.of("123456"));
         when(userRepository.findByTenantIdAndPhoneNumber(tenantId, phoneNumber)).thenReturn(Optional.empty());
+        when(userRepository.save(any(UserJpaEntity.class))).thenAnswer(invocation -> {
+            UserJpaEntity saved = invocation.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(newUserId);
+            }
+            return saved;
+        });
+        when(tierDefinitionRepository.findByTenantIdAndTierOrder(tenantId, 1)).thenReturn(Optional.of(newTier));
+        when(memberProfileRepository.save(any(MemberProfileJpaEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(jwtTokenProviderService.generateTokenPair(newUserId, tenantId, "CUSTOMER")).thenReturn(tokenPair);
 
+        // Act
         VerifyOtpRequest request = VerifyOtpRequest.builder().phoneNumber(phoneNumber).otpCode("123456").build();
         VerifyOtpResponse response = verifyOtpUseCase.execute(request);
 
+        // Assert
         assertThat(response).isNotNull();
         assertThat(response.isProfileComplete()).isFalse();
-        assertThat(response.getPhoneNumber()).isEqualTo(phoneNumber);
-        assertThat(response.getTempAuthToken()).isNotBlank();
-        assertThat(response.getUser()).isNull();
+        assertThat(response.getAccessToken()).isEqualTo("pending-access");
+        assertThat(response.getUser()).isNotNull();
+        assertThat(response.getUser().getPhoneNumber()).isEqualTo(phoneNumber);
+        assertThat(response.getUser().getFullName()).isNull();
+        verify(memberProfileRepository).save(any(MemberProfileJpaEntity.class));
 
         verify(otpStoragePort).clearOtp(tenantId, phoneNumber);
     }

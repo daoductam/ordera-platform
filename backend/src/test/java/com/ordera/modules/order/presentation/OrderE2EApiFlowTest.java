@@ -1,5 +1,7 @@
 package com.ordera.modules.order.presentation;
 
+
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ordera.common.api.PageResponse;
 import com.ordera.common.context.TenantContext;
@@ -119,11 +121,11 @@ class OrderE2EApiFlowTest {
                 ))
                 .build();
 
-        when(cartService.addItem(eq(TENANT_ID), eq(USER_ID), any())).thenReturn(response);
+        when(cartService.addItem(eq(TENANT_ID), eq(USER_ID), any(), any())).thenReturn(response);
 
         cartMockMvc.perform(post("/api/v1/cart/items")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -146,12 +148,12 @@ class OrderE2EApiFlowTest {
                 .subtotalAmount(new BigDecimal("225.00"))
                 .build();
 
-        when(cartService.updateItemQuantity(eq(TENANT_ID), eq(USER_ID), eq(ITEM_ID), eq(3)))
+        when(cartService.updateItemQuantity(eq(TENANT_ID), eq(USER_ID), any(), eq(ITEM_ID), eq(3)))
                 .thenReturn(response);
 
         cartMockMvc.perform(patch("/api/v1/cart/items/" + ITEM_ID)
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -172,12 +174,12 @@ class OrderE2EApiFlowTest {
                 .comment("No gluten and extra ginger please")
                 .build();
 
-        when(cartService.updateComment(eq(TENANT_ID), eq(USER_ID), eq("No gluten and extra ginger please")))
+        when(cartService.updateComment(eq(TENANT_ID), eq(USER_ID), any(), eq("No gluten and extra ginger please")))
                 .thenReturn(response);
 
         cartMockMvc.perform(put("/api/v1/cart/comment")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -207,11 +209,11 @@ class OrderE2EApiFlowTest {
                 ))
                 .build();
 
-        when(cartService.getMyCart(eq(TENANT_ID), eq(USER_ID), any())).thenReturn(response);
+        when(cartService.getMyCart(eq(TENANT_ID), eq(USER_ID), any(), any())).thenReturn(response);
 
         cartMockMvc.perform(get("/api/v1/cart")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_CART_RETRIEVED))
@@ -250,7 +252,7 @@ class OrderE2EApiFlowTest {
 
         orderMockMvc.perform(post("/api/v1/orders/checkout/preview")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -298,7 +300,7 @@ class OrderE2EApiFlowTest {
 
         orderMockMvc.perform(post("/api/v1/orders/checkout")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null))
                         .header("Idempotency-Key", "idem-key-8899")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
@@ -334,7 +336,7 @@ class OrderE2EApiFlowTest {
 
         orderMockMvc.perform(get("/api/v1/orders?tab=ACTIVE&page=0&size=10")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_ORDERS_LIST_RETRIEVED))
@@ -388,7 +390,7 @@ class OrderE2EApiFlowTest {
 
         orderMockMvc.perform(get("/api/v1/orders/" + ORDER_ID)
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_ORDER_DETAIL_RETRIEVED))
@@ -415,7 +417,7 @@ class OrderE2EApiFlowTest {
 
         orderMockMvc.perform(post("/api/v1/orders/" + ORDER_ID + "/reorder")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_REORDER_SUCCESS))
@@ -441,7 +443,7 @@ class OrderE2EApiFlowTest {
 
         orderMockMvc.perform(post("/api/v1/orders/" + ORDER_ID + "/receipt/send-email")
                         .header("X-Tenant-ID", TENANT_ID.toString())
-                        .header("X-User-ID", USER_ID.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(USER_ID.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())

@@ -22,6 +22,9 @@ public class OrderConstants {
     public static final int CART_TTL_DAYS = 7;
     public static final int IDEMPOTENCY_KEY_TTL_HOURS = 24;
     public static final String REDIS_CART_PREFIX = "cart:";
+
+    /** Header định danh giỏ hàng của khách vãng lai (chưa đăng nhập) */
+    public static final String HEADER_GUEST_CART_ID = "X-Cart-ID";
     public static final String REDIS_IDEMPOTENCY_PREFIX = "idempotency:order:";
 
     // Giới hạn ghi chú đơn hàng

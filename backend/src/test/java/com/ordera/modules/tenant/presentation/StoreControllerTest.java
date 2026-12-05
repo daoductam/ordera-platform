@@ -1,5 +1,7 @@
 package com.ordera.modules.tenant.presentation;
 
+
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import com.ordera.common.exception.BusinessException;
 import com.ordera.common.exception.GlobalExceptionHandler;
 import com.ordera.modules.tenant.application.usecase.*;
@@ -249,7 +251,7 @@ class StoreControllerTest {
 
         mockMvc.perform(post("/api/v1/stores/{storeId}/favorite", storeId)
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
@@ -269,7 +271,7 @@ class StoreControllerTest {
 
         mockMvc.perform(delete("/api/v1/stores/{storeId}/favorite", storeId)
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
@@ -289,7 +291,7 @@ class StoreControllerTest {
 
         mockMvc.perform(get("/api/v1/stores/favorites")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))

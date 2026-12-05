@@ -1,5 +1,7 @@
 package com.ordera.modules.order.presentation;
 
+
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ordera.common.context.TenantContext;
 import com.ordera.common.exception.GlobalExceptionHandler;
@@ -75,11 +77,11 @@ class CartControllerTest {
                 .items(new ArrayList<>())
                 .build();
 
-        when(cartService.getMyCart(eq(tenantId), any(), any())).thenReturn(cartResponse);
+        when(cartService.getMyCart(eq(tenantId), any(), any(), any())).thenReturn(cartResponse);
 
         mockMvc.perform(get("/api/v1/cart")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_CART_RETRIEVED))
@@ -101,11 +103,11 @@ class CartControllerTest {
                 .currency("NOK")
                 .build();
 
-        when(cartService.addItem(eq(tenantId), any(), any())).thenReturn(cartResponse);
+        when(cartService.addItem(eq(tenantId), any(), any(), any())).thenReturn(cartResponse);
 
         mockMvc.perform(post("/api/v1/cart/items")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -126,11 +128,11 @@ class CartControllerTest {
                 .subtotalAmount(new BigDecimal("267.00"))
                 .build();
 
-        when(cartService.updateItemQuantity(eq(tenantId), any(), eq(itemId), eq(3))).thenReturn(cartResponse);
+        when(cartService.updateItemQuantity(eq(tenantId), any(), any(), eq(itemId), eq(3))).thenReturn(cartResponse);
 
         mockMvc.perform(patch("/api/v1/cart/items/" + itemId)
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -148,11 +150,11 @@ class CartControllerTest {
                 .subtotalAmount(BigDecimal.ZERO)
                 .build();
 
-        when(cartService.deleteItem(eq(tenantId), any(), eq(itemId))).thenReturn(cartResponse);
+        when(cartService.deleteItem(eq(tenantId), any(), any(), eq(itemId))).thenReturn(cartResponse);
 
         mockMvc.perform(delete("/api/v1/cart/items/" + itemId)
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString()))
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value(OrderMessages.MSG_CART_ITEM_REMOVED));
@@ -168,11 +170,11 @@ class CartControllerTest {
                 .comment("No wasabi please")
                 .build();
 
-        when(cartService.updateComment(eq(tenantId), any(), eq("No wasabi please"))).thenReturn(cartResponse);
+        when(cartService.updateComment(eq(tenantId), any(), any(), eq("No wasabi please"))).thenReturn(cartResponse);
 
         mockMvc.perform(put("/api/v1/cart/comment")
                         .header("X-Tenant-ID", tenantId.toString())
-                        .header("X-User-ID", userId.toString())
+                        .principal(new UsernamePasswordAuthenticationToken(userId.toString(), null))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())

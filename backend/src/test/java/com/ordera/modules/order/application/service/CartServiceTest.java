@@ -10,6 +10,7 @@ import com.ordera.modules.order.domain.model.CartItem;
 import com.ordera.modules.order.infrastructure.adapter.RedisCartStorageAdapter;
 import com.ordera.modules.order.infrastructure.mapper.OrderDtoMapper;
 import com.ordera.modules.order.infrastructure.persistence.entity.CartJpaEntity;
+import com.ordera.modules.tenant.infrastructure.persistence.entity.StoreJpaEntity;
 import com.ordera.modules.order.infrastructure.persistence.repository.CartItemJpaRepository;
 import com.ordera.modules.order.infrastructure.persistence.repository.CartJpaRepository;
 import com.ordera.modules.order.presentation.dto.request.AddCartItemRequest;
@@ -96,7 +97,7 @@ class CartServiceTest {
         when(cartJpaRepository.findByIdAndTenantId(any(), any())).thenReturn(Optional.empty());
 
         // Act
-        CartResponse response = cartService.addItem(tenantId, userId, request);
+        CartResponse response = cartService.addItem(tenantId, userId, null, request);
 
         // Assert
         assertNotNull(response);
@@ -118,7 +119,7 @@ class CartServiceTest {
 
         // Act & Assert
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> cartService.addItem(tenantId, userId, request));
+                () -> cartService.addItem(tenantId, userId, null, request));
         assertEquals(OrderErrorCode.PRODUCT_NOT_FOUND, ex.getErrorCode());
     }
 
@@ -130,7 +131,7 @@ class CartServiceTest {
 
         // Act & Assert
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> cartService.updateComment(tenantId, userId, longComment));
+                () -> cartService.updateComment(tenantId, userId, null, longComment));
         assertEquals(OrderErrorCode.COMMENT_TOO_LONG, ex.getErrorCode());
     }
 
@@ -160,11 +161,74 @@ class CartServiceTest {
         when(cartJpaRepository.findByIdAndTenantId(any(), any())).thenReturn(Optional.empty());
 
         // Act: Delete by setting quantity to 0
-        CartResponse response = cartService.updateItemQuantity(tenantId, userId, itemId, 0);
+        CartResponse response = cartService.updateItemQuantity(tenantId, userId, null, itemId, 0);
 
         // Assert
         assertEquals(0, response.getTotalItemCount());
         assertEquals(new BigDecimal("0.00"), response.getSubtotalAmount());
     }
-}
 
+    @Test
+    @DisplayName("should_merge_guest_cart_into_member_cart_when_member_logs_in")
+    void should_merge_guest_cart_into_member_cart_when_member_logs_in() {
+        // Arrange: khách đã thêm 1 Aurora, giỏ hội viên đang có 2 Aurora
+        UUID guestCartId = UUID.randomUUID();
+        CartItem guestItem = CartItem.builder()
+                .id(UUID.randomUUID()).productId(productId).productName("Aurora")
+                .unitPrice(new BigDecimal("89.00")).quantity(1).subtotalPrice(new BigDecimal("89.00"))
+                .build();
+        Cart guestCart = Cart.builder()
+                .id(guestCartId).tenantId(tenantId).userId(null)
+                .items(new ArrayList<>(java.util.List.of(guestItem))).subtotalAmount(new BigDecimal("89.00"))
+                .build();
+        CartItem memberItem = CartItem.builder()
+                .id(UUID.randomUUID()).productId(productId).productName("Aurora")
+                .unitPrice(new BigDecimal("89.00")).quantity(2).subtotalPrice(new BigDecimal("178.00"))
+                .build();
+        Cart memberCart = Cart.builder()
+                .id(UUID.randomUUID()).tenantId(tenantId).userId(userId)
+                .items(new ArrayList<>(java.util.List.of(memberItem))).subtotalAmount(new BigDecimal("178.00"))
+                .build();
+
+        when(redisCartStorage.getCartById(tenantId, guestCartId)).thenReturn(Optional.of(guestCart));
+        when(redisCartStorage.getCartByUserId(tenantId, userId)).thenReturn(Optional.of(memberCart));
+        when(cartJpaRepository.findByIdAndTenantId(any(), any())).thenReturn(Optional.empty());
+
+        // Act
+        CartResponse response = cartService.getMyCart(tenantId, userId, guestCartId, null);
+
+        // Assert: gộp thành 3 Aurora trong giỏ hội viên, giỏ khách bị xoá
+        assertEquals(memberCart.getId(), response.getCartId());
+        assertEquals(3, response.getTotalItemCount());
+        assertEquals(0, new BigDecimal("267.00").compareTo(response.getSubtotalAmount()));
+        verify(redisCartStorage).deleteCart(tenantId, guestCartId, null);
+    }
+
+    @Test
+    @DisplayName("should_ignore_cart_id_header_when_cart_belongs_to_another_member")
+    void should_ignore_cart_id_header_when_cart_belongs_to_another_member() {
+        // Arrange: X-Cart-ID trỏ tới giỏ của hội viên khác -> không được dùng
+        UUID otherCartId = UUID.randomUUID();
+        Cart otherMemberCart = Cart.builder()
+                .id(otherCartId).tenantId(tenantId).userId(UUID.randomUUID())
+                .items(new ArrayList<>()).subtotalAmount(BigDecimal.ZERO)
+                .build();
+        StoreJpaEntity store = StoreJpaEntity.builder().name("Linn Sushi Sentrum").build();
+        store.setId(UUID.randomUUID());
+
+        when(redisCartStorage.getCartById(tenantId, otherCartId)).thenReturn(Optional.of(otherMemberCart));
+        when(storeRepository.findByTenantIdAndActive(tenantId, true)).thenReturn(java.util.List.of(store));
+        when(cartJpaRepository.save(any(CartJpaEntity.class))).thenAnswer(invocation -> {
+            CartJpaEntity saved = invocation.getArgument(0);
+            saved.setId(UUID.randomUUID());
+            return saved;
+        });
+
+        // Act: khách vãng lai (userId null) gửi cartId của người khác
+        CartResponse response = cartService.getMyCart(tenantId, null, otherCartId, null);
+
+        // Assert: tạo giỏ mới, không trả về giỏ của hội viên khác
+        assertNotEquals(otherCartId, response.getCartId());
+        assertEquals(0, response.getTotalItemCount());
+    }
+}

@@ -6,6 +6,7 @@ import com.ordera.common.util.OtpUtils;
 import com.ordera.modules.auth.application.port.EmailSenderPort;
 import com.ordera.modules.auth.application.port.OtpStoragePort;
 import com.ordera.modules.auth.application.port.SmsSenderPort;
+import com.ordera.modules.auth.application.service.MemberAccountProvisioningService;
 import com.ordera.modules.auth.application.usecase.SendRegisterOtpUseCase;
 import com.ordera.modules.auth.domain.constant.AuthConstants;
 import com.ordera.modules.auth.domain.exception.AuthErrorCode;
@@ -13,7 +14,6 @@ import com.ordera.modules.auth.domain.model.OtpChannel;
 import com.ordera.modules.auth.domain.model.OtpPurpose;
 import com.ordera.modules.auth.infrastructure.persistence.entity.OtpAuditLogJpaEntity;
 import com.ordera.modules.auth.infrastructure.persistence.repository.OtpAuditLogRepository;
-import com.ordera.modules.auth.infrastructure.persistence.repository.UserRepository;
 import com.ordera.modules.auth.presentation.dto.SendRegisterOtpRequest;
 import com.ordera.modules.auth.presentation.dto.SendRegisterOtpResponse;
 import lombok.RequiredArgsConstructor;
@@ -33,11 +33,11 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class SendRegisterOtpUseCaseImpl implements SendRegisterOtpUseCase {
 
-    private final UserRepository userRepository;
     private final OtpStoragePort otpStoragePort;
     private final SmsSenderPort smsSenderPort;
     private final EmailSenderPort emailSenderPort;
     private final OtpAuditLogRepository otpAuditLogRepository;
+    private final MemberAccountProvisioningService memberAccountProvisioningService;
 
     @Override
     @Transactional
@@ -72,10 +72,7 @@ public class SendRegisterOtpUseCaseImpl implements SendRegisterOtpUseCase {
     }
 
     private void ensureUserDoesNotExist(UUID tenantId, SendRegisterOtpRequest request) {
-        if (userRepository.existsByTenantIdAndPhoneNumber(tenantId, request.getPhoneNumber())
-                || userRepository.existsByTenantIdAndEmail(tenantId, request.getEmail())) {
-            throw new BusinessException(AuthErrorCode.USER_ALREADY_EXISTS);
-        }
+        memberAccountProvisioningService.ensureCanRegister(tenantId, request.getPhoneNumber(), request.getEmail());
     }
 
     private String resolveRecipient(SendRegisterOtpRequest request) {

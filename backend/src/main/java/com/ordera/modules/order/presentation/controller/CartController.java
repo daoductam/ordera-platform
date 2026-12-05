@@ -4,6 +4,7 @@ import com.ordera.common.api.ApiResponse;
 import com.ordera.common.context.TenantContextHolder;
 import com.ordera.common.util.SecurityUtils;
 import com.ordera.modules.order.application.service.CartService;
+import com.ordera.modules.order.domain.constant.OrderConstants;
 import com.ordera.modules.order.presentation.constant.OrderMessages;
 import com.ordera.modules.order.presentation.dto.request.AddCartItemRequest;
 import com.ordera.modules.order.presentation.dto.request.UpdateCartCommentRequest;
@@ -35,12 +36,12 @@ public class CartController {
     @Operation(summary = "6.1: Lấy chi tiết giỏ hàng hiện tại (Get My Cart)")
     public ResponseEntity<ApiResponse<CartResponse>> getMyCart(
             @RequestParam(required = false) UUID storeId,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
+            @RequestHeader(value = OrderConstants.HEADER_GUEST_CART_ID, required = false) UUID guestCartId,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
-        CartResponse response = cartService.getMyCart(tenantId, userId, storeId);
+        CartResponse response = cartService.getMyCart(tenantId, userId, guestCartId, storeId);
         String message = response.getTotalItemCount() > 0 ? OrderMessages.MSG_CART_RETRIEVED : OrderMessages.MSG_CART_EMPTY;
         return ResponseEntity.ok(ApiResponse.ok(message, response));
     }
@@ -49,12 +50,12 @@ public class CartController {
     @Operation(summary = "6.2: Thêm món ăn vào giỏ kèm modifier (Add Item to Cart)")
     public ResponseEntity<ApiResponse<CartResponse>> addItem(
             @Valid @RequestBody AddCartItemRequest request,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
+            @RequestHeader(value = OrderConstants.HEADER_GUEST_CART_ID, required = false) UUID guestCartId,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
-        CartResponse response = cartService.addItem(tenantId, userId, request);
+        CartResponse response = cartService.addItem(tenantId, userId, guestCartId, request);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.ok(OrderMessages.MSG_ITEM_ADDED_TO_CART, response));
     }
@@ -64,12 +65,12 @@ public class CartController {
     public ResponseEntity<ApiResponse<CartResponse>> updateItemQuantity(
             @PathVariable UUID itemId,
             @Valid @RequestBody UpdateCartItemQuantityRequest request,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
+            @RequestHeader(value = OrderConstants.HEADER_GUEST_CART_ID, required = false) UUID guestCartId,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
-        CartResponse response = cartService.updateItemQuantity(tenantId, userId, itemId, request.getQuantity());
+        CartResponse response = cartService.updateItemQuantity(tenantId, userId, guestCartId, itemId, request.getQuantity());
         return ResponseEntity.ok(ApiResponse.ok(OrderMessages.MSG_CART_ITEM_UPDATED, response));
     }
 
@@ -77,12 +78,12 @@ public class CartController {
     @Operation(summary = "6.3: Xóa món ăn khỏi giỏ hàng (Delete Cart Item)")
     public ResponseEntity<ApiResponse<CartResponse>> deleteItem(
             @PathVariable UUID itemId,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
+            @RequestHeader(value = OrderConstants.HEADER_GUEST_CART_ID, required = false) UUID guestCartId,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
-        CartResponse response = cartService.deleteItem(tenantId, userId, itemId);
+        CartResponse response = cartService.deleteItem(tenantId, userId, guestCartId, itemId);
         return ResponseEntity.ok(ApiResponse.ok(OrderMessages.MSG_CART_ITEM_REMOVED, response));
     }
 
@@ -90,12 +91,12 @@ public class CartController {
     @Operation(summary = "6.4: Cập nhật ghi chú đơn hàng dị ứng (Update Cart Comment)")
     public ResponseEntity<ApiResponse<CartResponse>> updateComment(
             @Valid @RequestBody UpdateCartCommentRequest request,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
+            @RequestHeader(value = OrderConstants.HEADER_GUEST_CART_ID, required = false) UUID guestCartId,
             Principal principal) {
         UUID tenantId = TenantContextHolder.getRequiredTenantId();
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
 
-        CartResponse response = cartService.updateComment(tenantId, userId, request.getComment());
+        CartResponse response = cartService.updateComment(tenantId, userId, guestCartId, request.getComment());
         return ResponseEntity.ok(ApiResponse.ok(OrderMessages.MSG_ALLERGY_NOTE_UPDATED, response));
     }
 }

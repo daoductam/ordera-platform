@@ -8,6 +8,7 @@ import { ConfirmStoreModal } from "@/components/store-discovery/ConfirmStoreModa
 import { MenuScreen } from "@/components/store-discovery/MenuScreen";
 import { apiService } from "@/services/apiService";
 import { DEFAULT_STORE_ID } from "@/constants/api.constants";
+import { useCart, getSelectedStoreId } from "@/context/CartContext";
 
 export const StoreDiscoveryPage: React.FC = () => {
   // Trạng thái đơn hàng (Dine In / Takeaway / Delivery)
@@ -28,6 +29,7 @@ export const StoreDiscoveryPage: React.FC = () => {
     isFavorite: false,
   });
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const { selectStore } = useCart();
 
   useEffect(() => {
     let isMounted = true;
@@ -46,7 +48,10 @@ export const StoreDiscoveryPage: React.FC = () => {
             isFavorite: false,
           }));
           setRestaurants(mapped);
-          setSelectedRestaurant(mapped[0]);
+          // Giữ chi nhánh khách đã xác nhận trước đó; nếu không có thì lấy chi nhánh đầu tiên
+          const remembered = mapped.find((r) => r.id === getSelectedStoreId()) ?? mapped[0];
+          setSelectedRestaurant(remembered);
+          selectStore(remembered.id);
         }
       } catch (err) {
         console.warn("[StoreDiscovery] load stores warning:", err);
@@ -56,7 +61,7 @@ export const StoreDiscoveryPage: React.FC = () => {
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [selectStore]);
 
   const handleSelectRestaurant = (restaurant: Restaurant) => {
     setSelectedRestaurant(restaurant);
@@ -64,6 +69,7 @@ export const StoreDiscoveryPage: React.FC = () => {
   };
 
   const handleConfirmStore = () => {
+    selectStore(selectedRestaurant.id);
     setShowConfirmModal(false);
     setCurrentFrame("01.06");
   };

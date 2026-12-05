@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
   ArrowLeft,
   Store,
@@ -13,16 +13,21 @@ import type { CheckoutDetails, TipOption } from "@/types/checkout";
 import { PromoCodeModal } from "./PromoCodeModal";
 import { MyOffersDrawer } from "./MyOffersDrawer";
 import type { VoucherItem } from "@/types/reward";
-import { MOCK_MY_VOUCHERS, MOCK_MY_GIFTS } from "@/mock/rewardMock";
+import { MOCK_MY_GIFTS } from "@/mock/rewardMock";
 import { useAuth } from "@/context/AuthContext";
 import { useCart } from "@/context/CartContext";
+import type { PickupMethodCode, PreviewCheckoutResult } from "@/context/CartContext";
 import { apiService } from "@/services/apiService";
-import { DEFAULT_STORE_ID } from "@/constants/api.constants";
+import { toE164Phone } from "@/lib/utils";
+import type { OrderResultDto, PaymentMethodCode } from "@/types";
+
+/** Chưa có màn chọn phương thức thanh toán -> mặc định thẻ (BE: CARD, VIPPS, APPLE_PAY, COUNTER_CASH) */
+const DEFAULT_PAYMENT_METHOD: PaymentMethodCode = "CARD";
 
 export interface CheckoutViewProps {
   initialDetails: CheckoutDetails;
   onBack: () => void;
-  onPaySuccess: (finalDetails: CheckoutDetails) => void;
+  onPaySuccess: (finalDetails: CheckoutDetails, order: OrderResultDto) => void;
 }
 
 export const CheckoutView: React.FC<CheckoutViewProps> = ({
@@ -30,15 +35,16 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   onBack,
   onPaySuccess,
 }) => {
-  const { user } = useAuth();
-  const { previewCheckout } = useCart();
+  const { user, isAuthenticated } = useAuth();
+  const { previewCheckout, serverCartId, clearCart } = useCart();
 
   const [pickupMethod, setPickupMethod] = useState<"counter" | "table">("counter");
   const [pickupTime, setPickupTime] = useState<"asap" | "schedule">("asap");
   const [selectedTip, setSelectedTip] = useState<TipOption>("none");
-  const [name, setName] = useState(user.name || "David Nguyen");
+  // Khách vãng lai tự nhập người nhận; hội viên điền sẵn từ hồ sơ
+  const [name, setName] = useState(isAuthenticated ? user.name : "");
   const [phone, setPhone] = useState(
-    user.phone ? user.phone.replace("+47", "").trim() : "97362748"
+    isAuthenticated && user.phone ? user.phone.replace("+47", "").trim() : ""
   );
   const [agreeTerms, setAgreeTerms] = useState(false);
 
@@ -65,60 +71,124 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     }
   };
 
-  const discount = appliedVoucher
-    ? appliedVoucher.discountType === "fixed"
-      ? appliedVoucher.discountValue
-      : Math.round((baseSubtotal * appliedVoucher.discountValue) / 100)
-    : 0;
-
   const tipAmount = getTipAmount();
-  const totalAmount = Math.max(0, baseSubtotal - discount + tipAmount);
-  const [earnedPoints, setEarnedPoints] = useState(170);
+  const pickupMethodCode: PickupMethodCode = pickupMethod === "counter" ? "COUNTER" : "TABLE";
+
+  // Bảng tính tiền lấy từ BE (POST /orders/checkout/preview) — không tự tính VAT/discount ở FE
+  const [preview, setPreview] = useState<PreviewCheckoutResult | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [payError, setPayError] = useState<string | null>(null);
+  const [isPaying, setIsPaying] = useState(false);
+  // Sau khi đặt đơn thành công giỏ đã bị xoá -> không gọi preview lại
+  const [isOrderPlaced, setIsOrderPlaced] = useState(false);
+  const idempotencyKeyRef = useRef<string>(crypto.randomUUID());
 
   useEffect(() => {
+    if (isOrderPlaced) return;
+    let isMounted = true;
     const fetchPreview = async () => {
       try {
-        const preview = await previewCheckout(
-          pickupMethod === "counter" ? "TAKEAWAY" : "DINE_IN",
-          tipAmount
-        );
-        if (preview?.pointsToEarn) {
-          setEarnedPoints(preview.pointsToEarn);
-        }
+        const result = await previewCheckout({
+          pickupMethod: pickupMethodCode,
+          tipAmount,
+          voucherCode: appliedVoucher?.code,
+        });
+        if (!isMounted) return;
+        setPreview(result);
+        setPreviewError(null);
       } catch (err) {
-        console.warn("[CheckoutView] previewCheckout warning:", err);
+        if (!isMounted) return;
+        setPreview(null);
+        setPreviewError(err instanceof Error ? err.message : "Không tính được tổng tiền");
       }
     };
     fetchPreview();
-  }, [pickupMethod, tipAmount, previewCheckout]);
+    return () => {
+      isMounted = false;
+    };
+  }, [pickupMethodCode, tipAmount, appliedVoucher?.code, previewCheckout, isOrderPlaced]);
+
+  // Ví voucher thật của hội viên cho drawer My Offers (Figma 08.04)
+  const [walletVouchers, setWalletVouchers] = useState<VoucherItem[]>([]);
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    apiService
+      .getMyVouchers()
+      .then((res) =>
+        setWalletVouchers(
+          res.data
+            .filter((v) => v.status !== "USED" && v.status !== "EXPIRED")
+            .map((v) => ({
+              id: v.id,
+              code: v.code,
+              title: v.title,
+              description: v.description || "",
+              discountType: v.discountType === "PERCENT" ? "percent" : "fixed",
+              discountValue: v.discountValue,
+              minOrderValue: v.minOrderValue,
+              expiryDate: v.validTo ? new Date(v.validTo).toLocaleDateString("en-GB") : "",
+            }))
+        )
+      )
+      .catch((err) => console.error("[CheckoutView] Không tải được ví voucher:", err));
+  }, [isAuthenticated]);
+
+  const displaySubtotal = preview?.subtotalAmount ?? baseSubtotal;
+  const discount = preview?.discountAmount ?? 0;
+  const totalAmount = preview?.finalTotalAmount ?? Math.max(0, baseSubtotal + tipAmount);
+  const earnedPoints = preview?.pointsToEarn ?? 0;
 
   const handlePay = async () => {
-    try {
-      await apiService.submitOrder({
-        storeId: DEFAULT_STORE_ID,
-        orderType: pickupMethod === "counter" ? "TAKEAWAY" : "KIOSK",
-        items: [],
-        voucherCode: appliedVoucher?.code,
-        tipAmount,
-        customerName: name,
-        customerPhone: `+47 ${phone}`,
-      });
-    } catch (err) {
-      console.warn("[CheckoutView] submitOrder warning:", err);
+    if (!serverCartId) {
+      setPayError("Giỏ hàng chưa được đồng bộ với máy chủ. Vui lòng thêm món lại.");
+      return;
     }
+    if (!name.trim() || !phone.trim()) {
+      setPayError("Vui lòng nhập tên và số điện thoại người nhận.");
+      return;
+    }
+    setIsPaying(true);
+    setPayError(null);
+    try {
+      const res = await apiService.submitOrder(
+        {
+          cartId: serverCartId,
+          pickupMethod: pickupMethodCode,
+          pickupPersonName: name.trim(),
+          pickupPersonPhone: toE164Phone(phone),
+          voucherCode: appliedVoucher?.code,
+          tipAmount,
+          paymentMethod: DEFAULT_PAYMENT_METHOD,
+          eReceiptEmail: user.email || undefined,
+        },
+        idempotencyKeyRef.current
+      );
 
-    onPaySuccess({
-      ...initialDetails,
-      customerName: name,
-      customerPhone: `+47 ${phone}`,
-      pickupMethod: pickupMethod === "counter" ? "Counter" : "Table",
-      subtotal: baseSubtotal,
-      tipAmount,
-      discountAmount: discount,
-      total: totalAmount,
-      pointsToEarn: earnedPoints,
-      appliedVoucher,
-    });
+      // Chỉ báo thành công khi BE đã tạo đơn (201)
+      setIsOrderPlaced(true);
+      clearCart();
+      onPaySuccess(
+        {
+          ...initialDetails,
+          customerName: name,
+          customerPhone: toE164Phone(phone),
+          pickupMethod: pickupMethod === "counter" ? "Counter" : "Table",
+          subtotal: displaySubtotal,
+          tipAmount,
+          discountAmount: discount,
+          total: res.data.totalAmount || totalAmount,
+          pointsToEarn: res.data.pointsEarned,
+          appliedVoucher,
+        },
+        res.data
+      );
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Thanh toán thất bại");
+      // Lỗi nghiệp vụ -> lần bấm sau là một yêu cầu mới
+      idempotencyKeyRef.current = crypto.randomUUID();
+    } finally {
+      setIsPaying(false);
+    }
   };
 
   return (
@@ -444,9 +514,16 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               <span className="text-[10px] text-slate-400">(included VAT)</span>
             </div>
             <span className="text-xs font-bold text-slate-900">
-              {baseSubtotal} Kr
+              {displaySubtotal} Kr
             </span>
           </div>
+
+          {discount > 0 && (
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-emerald-600">Discount</span>
+              <span className="text-xs font-bold text-emerald-600">-{discount} Kr</span>
+            </div>
+          )}
 
           {/* Dòng Total kèm badge +170 points */}
           <div className="flex items-center justify-between pt-1">
@@ -463,15 +540,22 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             </span>
           </div>
 
+          {(previewError || payError) && (
+            <p role="alert" className="text-xs font-bold text-red-500 pt-1">
+              {payError || previewError}
+            </p>
+          )}
+
           {/* Nút Pay màu vàng cam có nút tròn số 3 */}
           <button
             onClick={handlePay}
-            className="w-full py-3.5 px-4 rounded-xl bg-[#F5B843] hover:bg-[#DEA100] active:scale-[0.99] text-slate-900 flex items-center justify-between font-bold text-sm shadow-xs transition-all cursor-pointer mt-3"
+            disabled={isPaying || !preview}
+            className="w-full py-3.5 px-4 rounded-xl bg-[#F5B843] hover:bg-[#DEA100] disabled:opacity-60 disabled:cursor-not-allowed active:scale-[0.99] text-slate-900 flex items-center justify-between font-bold text-sm shadow-xs transition-all cursor-pointer mt-3"
           >
             <div className="w-5 h-5 rounded-full border border-slate-900 flex items-center justify-center text-[10px] font-bold">
               3
             </div>
-            <span className="font-extrabold tracking-tight">Pay</span>
+            <span className="font-extrabold tracking-tight">{isPaying ? "Processing..." : "Pay"}</span>
             <span className="font-extrabold">{totalAmount} Kr</span>
           </button>
         </div>
@@ -481,7 +565,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
       <MyOffersDrawer
         isOpen={isOffersDrawerOpen}
         onClose={() => setIsOffersDrawerOpen(false)}
-        vouchers={MOCK_MY_VOUCHERS}
+        vouchers={walletVouchers}
         gifts={MOCK_MY_GIFTS}
         selectedVoucher={appliedVoucher}
         selectedGift={null}
@@ -495,11 +579,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             id: "manual-" + code,
             code,
             title: `Mã ${code}`,
-            discountValue: 30,
+            discountValue: 0,
             discountType: "fixed",
             minOrderValue: 0,
-            expiryDate: "31/12/2026",
-            description: "Áp dụng thành công",
+            expiryDate: "",
+            description: "Mã sẽ được kiểm tra khi tính tiền",
           });
           setIsOffersDrawerOpen(false);
         }}
@@ -514,11 +598,11 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
             id: "manual-" + code,
             code,
             title: `Mã ${code}`,
-            discountValue: 30,
+            discountValue: 0,
             discountType: "fixed",
             minOrderValue: 0,
-            expiryDate: "31/12/2026",
-            description: "Áp dụng thành công",
+            expiryDate: "",
+            description: "Mã sẽ được kiểm tra khi tính tiền",
           });
           return true;
         }}

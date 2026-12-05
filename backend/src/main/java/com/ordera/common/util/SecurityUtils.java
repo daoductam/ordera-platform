@@ -29,23 +29,14 @@ public class SecurityUtils {
     }
 
     /**
-     * Trích xuất User ID từ Header X-User-ID hoặc Spring Security Principal.
-     *
-     * @param userIdHeader Giá trị header X-User-ID từ client
-     * @param principal    Ngữ cảnh Principal từ Spring Security
-     * @return UUID người dùng hiện tại, hoặc null nếu chưa đăng nhập/không hợp lệ
+     * Lấy UUID người dùng từ Principal do JwtAuthenticationFilter thiết lập (subject của JWT).
+     * Không bao giờ tin header do client gửi lên để xác định danh tính (chống IDOR / giả danh).
      */
-    public static UUID resolveCurrentUserId(String userIdHeader, Principal principal) {
-        Optional<UUID> headerId = parseUuid(userIdHeader);
-        if (headerId.isPresent()) {
-            return headerId.get();
+    public static UUID resolveCurrentUserId(Principal principal) {
+        if (principal == null) {
+            return null;
         }
-
-        if (principal != null) {
-            return parseUuid(principal.getName()).orElse(null);
-        }
-
-        return null;
+        return parseUuid(principal.getName()).orElse(null);
     }
 
     /**

@@ -1,7 +1,21 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from "react";
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from "react";
 import type { CartItemDto, ProductDto, VoucherDto } from "@/types";
 import { apiClient } from "@/api/client";
-import { ENDPOINTS, DEFAULT_STORE_ID } from "@/constants/api.constants";
+import { ENDPOINTS, DEFAULT_STORE_ID, STORAGE_KEYS } from "@/constants/api.constants";
+import { useAuth } from "@/context/AuthContext";
+
+const SERVER_CART_ID_KEY = "ordera_server_cart_id";
+/** Header định danh giỏ hàng (BE OrderConstants.HEADER_GUEST_CART_ID) */
+const CART_ID_HEADER = "X-Cart-ID";
+
+/** Đọc cartId hiện tại để gửi kèm X-Cart-ID: khách vãng lai giữ giỏ, hội viên vừa đăng nhập được gộp giỏ. */
+const cartHeaders = (): Record<string, string> => {
+  const cartId = localStorage.getItem(SERVER_CART_ID_KEY);
+  return cartId ? { [CART_ID_HEADER]: cartId } : {};
+};
+
+/** BE enum `PickupMethod` */
+export type PickupMethodCode = "COUNTER" | "TABLE";
 
 export interface PreviewCheckoutResult {
   subtotalAmount: number;
@@ -14,9 +28,34 @@ export interface PreviewCheckoutResult {
   pointsToEarn: number;
 }
 
+export interface PreviewCheckoutOptions {
+  pickupMethod: PickupMethodCode;
+  tipAmount: number;
+  voucherCode?: string;
+  rewardGiftId?: string;
+}
+
+/** BE `CartResponse` (rút gọn các field FE dùng) */
+interface ServerCartResponse {
+  cartId: string;
+  storeId: string;
+  comment?: string;
+  items: Array<{
+    itemId: string;
+    productId: string;
+    productName: string;
+    quantity: number;
+    itemPrice: number;
+    modifierNames?: string[];
+    specialInstructions?: string;
+  }>;
+}
+
 interface CartContextType {
   items: CartItemDto[];
   serverCartId: string | null;
+  storeId: string;
+  selectStore: (storeId: string) => void;
   comment: string;
   setComment: (note: string) => void;
   addItem: (
@@ -30,6 +69,7 @@ interface CartContextType {
   removeItem: (productIdOrItemId: string) => Promise<void>;
   updateQuantity: (productIdOrItemId: string, delta: number) => Promise<void>;
   clearCart: () => void;
+  reloadCart: () => Promise<void>;
   totalItems: number;
   subtotal: number;
   appliedVoucher: VoucherDto | null;
@@ -37,68 +77,111 @@ interface CartContextType {
   removeVoucher: () => void;
   discountAmount: number;
   finalTotal: number;
-  previewCheckout: (
-    fulfillmentType?: string,
-    tipAmount?: number
-  ) => Promise<PreviewCheckoutResult>;
+  previewCheckout: (options: PreviewCheckoutOptions) => Promise<PreviewCheckoutResult>;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
+/** Store khách đã xác nhận ở Figma 01.05, fallback store mặc định của tenant. */
+export const getSelectedStoreId = (): string =>
+  localStorage.getItem(STORAGE_KEYS.CURRENT_STORE_ID) || DEFAULT_STORE_ID;
+
 export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { isAuthenticated } = useAuth();
+
   const [items, setItems] = useState<CartItemDto[]>(() => {
-    const saved = localStorage.getItem("ordera_cart");
+    const saved = localStorage.getItem(STORAGE_KEYS.CART);
     return saved ? JSON.parse(saved) : [];
   });
 
   const [serverCartId, setServerCartId] = useState<string | null>(() => {
-    return localStorage.getItem("ordera_server_cart_id");
+    return localStorage.getItem(SERVER_CART_ID_KEY);
   });
 
+  const [storeId, setStoreId] = useState<string>(getSelectedStoreId);
   const [comment, setCommentState] = useState<string>("");
   const [appliedVoucher, setAppliedVoucher] = useState<VoucherDto | null>(null);
 
   useEffect(() => {
-    localStorage.setItem("ordera_cart", JSON.stringify(items));
+    localStorage.setItem(STORAGE_KEYS.CART, JSON.stringify(items));
   }, [items]);
 
   useEffect(() => {
     if (serverCartId) {
-      localStorage.setItem("ordera_server_cart_id", serverCartId);
+      localStorage.setItem(SERVER_CART_ID_KEY, serverCartId);
     } else {
-      localStorage.removeItem("ordera_server_cart_id");
+      localStorage.removeItem(SERVER_CART_ID_KEY);
     }
   }, [serverCartId]);
 
-  // Initial cart load from server if logged in
-  useEffect(() => {
-    const fetchServerCart = async () => {
-      try {
-        const res = await apiClient.get<any>(
-          `${ENDPOINTS.CART.GET_MY_CART}?storeId=${DEFAULT_STORE_ID}`,
-          {
-            timeoutMs: 3000,
-          }
-        );
-        if (res.success && res.data?.cartId) {
-          setServerCartId(res.data.cartId);
-          if (res.data.comment) {
-            setCommentState(res.data.comment);
-          }
-        }
-      } catch {
-        // Silent fallback for guest / offline mode
-      }
-    };
-    fetchServerCart();
+  /** Đồng bộ state từ CartResponse của BE (nguồn chuẩn cho cả khách vãng lai và hội viên). */
+  const applyServerCart = useCallback((cart: ServerCartResponse) => {
+    // Ghi ngay để request kế tiếp gửi đúng X-Cart-ID (không đợi effect)
+    localStorage.setItem(SERVER_CART_ID_KEY, cart.cartId);
+    setServerCartId(cart.cartId);
+    setStoreId(cart.storeId || getSelectedStoreId());
+    setCommentState(cart.comment ?? "");
+    setItems((prev) =>
+      (cart.items || []).map((it) => ({
+        itemId: it.itemId,
+        productId: it.productId,
+        productName: it.productName,
+        price: Number(it.itemPrice ?? 0),
+        quantity: it.quantity,
+        image: prev.find((p) => p.productId === it.productId)?.image,
+        selectedOptions: it.modifierNames,
+        note: it.specialInstructions,
+      }))
+    );
   }, []);
+
+  const reloadCart = useCallback(async () => {
+    // Khách chưa có giỏ trên server thì không tạo giỏ rỗng vô ích
+    if (!isAuthenticated && !localStorage.getItem(SERVER_CART_ID_KEY)) return;
+    const res = await apiClient.get<ServerCartResponse>(
+      `${ENDPOINTS.CART.GET_MY_CART}?storeId=${getSelectedStoreId()}`,
+      { headers: cartHeaders() }
+    );
+    if (res.success && res.data?.cartId) {
+      applyServerCart(res.data);
+    }
+  }, [isAuthenticated, applyServerCart]);
+
+  // Đổi trạng thái đăng nhập:
+  // - Đăng nhập: GET /cart kèm X-Cart-ID của giỏ khách -> BE nhận/gộp giỏ khách vào giỏ hội viên.
+  // - Đăng xuất: giỏ hội viên vẫn lưu trên server, máy này quay về giỏ khách trống.
+  const wasAuthenticatedRef = useRef(isAuthenticated);
+  useEffect(() => {
+    const wasAuthenticated = wasAuthenticatedRef.current;
+    wasAuthenticatedRef.current = isAuthenticated;
+    if (wasAuthenticated && !isAuthenticated) {
+      localStorage.removeItem(SERVER_CART_ID_KEY);
+      setServerCartId(null);
+      setItems([]);
+      setCommentState("");
+      setAppliedVoucher(null);
+      return;
+    }
+    reloadCart().catch((err) => console.error("[Cart] Không tải được giỏ hàng từ server:", err));
+  }, [isAuthenticated, reloadCart]);
+
+  /** Figma 01.05 [Yes, that's the one]: lưu store_id để mọi lệnh giỏ hàng dùng đúng chi nhánh. */
+  const selectStore = useCallback((id: string) => {
+    localStorage.setItem(STORAGE_KEYS.CURRENT_STORE_ID, id);
+    setStoreId(id);
+  }, []);
+
+  const resyncAfterFailure =(action: string, err: unknown) => {
+    console.error(`[Cart] ${action} thất bại:`, err);
+    reloadCart().catch(() => undefined);
+  };
 
   const setComment = async (note: string) => {
     setCommentState(note);
     try {
-      await apiClient.put(ENDPOINTS.CART.UPDATE_COMMENT, { comment: note });
-    } catch {
-      // Local state is preserved
+      await apiClient.put(ENDPOINTS.CART.UPDATE_COMMENT, { comment: note }, { headers: cartHeaders() });
+    } catch (err) {
+      console.error("[Cart] Cập nhật ghi chú thất bại:", err);
     }
   };
 
@@ -135,75 +218,75 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ];
     });
 
-    // 2. Async API Sync
+    // 2. Server sync (BE AddCartItemRequest)
     try {
-      const payload = {
-        storeId: DEFAULT_STORE_ID,
-        productId: product.id,
-        quantity: qtyToAdd,
-        selectedModifierIds: options?.selectedModifierIds || [],
-        specialInstructions: options?.specialInstructions || "",
-      };
-      const res = await apiClient.post<any>(ENDPOINTS.CART.ADD_ITEM, payload);
+      const res = await apiClient.post<ServerCartResponse>(
+        ENDPOINTS.CART.ADD_ITEM,
+        {
+          storeId: getSelectedStoreId(),
+          productId: product.id,
+          quantity: qtyToAdd,
+          selectedModifierIds: options?.selectedModifierIds || [],
+          specialInstructions: options?.specialInstructions || "",
+        },
+        { headers: cartHeaders() }
+      );
       if (res.success && res.data?.cartId) {
-        setServerCartId(res.data.cartId);
+        applyServerCart(res.data);
       }
-    } catch (err: any) {
-      console.warn("[Cart] Server add item warning, maintained in local state:", err.message);
+    } catch (err) {
+      resyncAfterFailure("Thêm món", err);
+    }
+  };
+
+  const findItem = (productIdOrItemId: string) =>
+    items.find((i) => i.itemId === productIdOrItemId || i.productId === productIdOrItemId);
+
+  // Update Quantity — PATCH/DELETE /cart/items/{itemId}
+  const updateQuantity = async (productIdOrItemId: string, delta: number) => {
+    const target = findItem(productIdOrItemId);
+    if (!target) return;
+    const newQuantity = target.quantity + delta;
+
+    // 1. Local update
+    setItems((prev) =>
+      prev
+        .map((i) => (i === target ? { ...i, quantity: newQuantity } : i))
+        .filter((i) => i.quantity > 0)
+    );
+
+    // 2. Server update (PATCH/DELETE theo itemId của BE)
+    if (!target.itemId) return;
+    try {
+      const res =
+        newQuantity > 0
+          ? await apiClient.patch<ServerCartResponse>(
+              ENDPOINTS.CART.UPDATE_ITEM(target.itemId),
+              { quantity: newQuantity },
+              { headers: cartHeaders() }
+            )
+          : await apiClient.delete<ServerCartResponse>(ENDPOINTS.CART.DELETE_ITEM(target.itemId), {
+              headers: cartHeaders(),
+            });
+      if (res.success && res.data?.cartId) {
+        applyServerCart(res.data);
+      }
+    } catch (err) {
+      resyncAfterFailure("Cập nhật số lượng", err);
     }
   };
 
   // Remove Item
   const removeItem = async (productIdOrItemId: string) => {
-    // 1. Local update
-    setItems((prev) => prev.filter((i) => i.productId !== productIdOrItemId));
-
-    // 2. Server delete
-    try {
-      await apiClient.delete(ENDPOINTS.CART.DELETE_ITEM(productIdOrItemId));
-    } catch (err: any) {
-      console.warn("[Cart] Server remove item warning:", err.message);
-    }
-  };
-
-  // Update Quantity
-  const updateQuantity = async (productIdOrItemId: string, delta: number) => {
-    let newQuantity = 0;
-
-    // 1. Local update
-    setItems((prev) =>
-      prev
-        .map((i) => {
-          if (i.productId === productIdOrItemId) {
-            const nextQ = i.quantity + delta;
-            newQuantity = nextQ;
-            return nextQ > 0 ? { ...i, quantity: nextQ } : null;
-          }
-          return i;
-        })
-        .filter(Boolean) as CartItemDto[]
-    );
-
-    // 2. Server update
-    if (newQuantity > 0) {
-      try {
-        await apiClient.patch(ENDPOINTS.CART.UPDATE_ITEM(productIdOrItemId), {
-          quantity: newQuantity,
-        });
-      } catch (err: any) {
-        console.warn("[Cart] Server update quantity warning:", err.message);
-      }
-    } else {
-      try {
-        await apiClient.delete(ENDPOINTS.CART.DELETE_ITEM(productIdOrItemId));
-      } catch (err: any) {
-        console.warn("[Cart] Server delete item warning:", err.message);
-      }
-    }
+    const target = findItem(productIdOrItemId);
+    if (!target) return;
+    await updateQuantity(productIdOrItemId, -target.quantity);
   };
 
   const clearCart = () => {
+    localStorage.removeItem(SERVER_CART_ID_KEY);
     setItems([]);
+    setServerCartId(null);
     setAppliedVoucher(null);
     setCommentState("");
   };
@@ -228,58 +311,38 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const finalTotal = Math.max(0, subtotal - discountAmount);
 
-  // 3. Preview Checkout calculation
+  // POST /orders/checkout/preview — BE là nguồn tính tiền duy nhất (VAT, voucher, điểm)
   const previewCheckout = useCallback(
-    async (
-      fulfillmentType = "TAKEAWAY",
-      tipAmount = 0
-    ): Promise<PreviewCheckoutResult> => {
-      // Try backend preview first
-      if (serverCartId) {
-        try {
-          const res = await apiClient.post<any>(ENDPOINTS.ORDERS.CHECKOUT_PREVIEW, {
-            cartId: serverCartId,
-            voucherCode: appliedVoucher?.code,
-            tipAmount,
-            pickupMethod: fulfillmentType,
-          });
-
-          if (res.success && res.data) {
-            const d = res.data;
-            return {
-              subtotalAmount: Number(d.subtotalAmount ?? subtotal),
-              discountAmount: Number(d.discountAmount ?? discountAmount),
-              tipAmount: Number(d.tipAmount ?? tipAmount),
-              vatAmount: Number(d.vatAmount ?? 0),
-              vatPercentage: Number(d.vatPercentage ?? 15.0),
-              finalTotalAmount: Number(d.finalTotalAmount ?? finalTotal + tipAmount),
-              currency: d.currency || "NOK",
-              pointsToEarn: Number(d.pointsToEarn ?? Math.round((finalTotal + tipAmount) * 0.1)),
-            };
-          }
-        } catch (err: any) {
-          console.warn("[Cart] Backend preview failed, using local calculation:", err.message);
-        }
+    async (options: PreviewCheckoutOptions): Promise<PreviewCheckoutResult> => {
+      if (!serverCartId) {
+        throw new Error("Giỏ hàng chưa được đồng bộ với máy chủ. Vui lòng thêm món lại.");
       }
 
-      // Local calculation fallback
-      const vatPercentage = 15.0;
-      const vatAmount = Math.round((finalTotal * vatPercentage) / (100 + vatPercentage));
-      const calculatedFinalTotal = Math.max(0, finalTotal + tipAmount);
-      const pointsToEarn = Math.round(calculatedFinalTotal * 0.1);
+      const res = await apiClient.post<any>(ENDPOINTS.ORDERS.CHECKOUT_PREVIEW, {
+        cartId: serverCartId,
+        pickupMethod: options.pickupMethod,
+        tipAmount: options.tipAmount,
+        voucherCode: options.voucherCode,
+        rewardGiftId: options.rewardGiftId,
+      });
 
+      if (!res.success || !res.data) {
+        throw new Error(res.message || "Không tính được bảng giá checkout");
+      }
+
+      const d = res.data;
       return {
-        subtotalAmount: subtotal,
-        discountAmount,
-        tipAmount,
-        vatAmount,
-        vatPercentage,
-        finalTotalAmount: calculatedFinalTotal,
-        currency: "NOK",
-        pointsToEarn,
+        subtotalAmount: Number(d.subtotalAmount ?? 0),
+        discountAmount: Number(d.discountAmount ?? 0),
+        tipAmount: Number(d.tipAmount ?? 0),
+        vatAmount: Number(d.vatAmount ?? 0),
+        vatPercentage: Number(d.vatPercentage ?? 0),
+        finalTotalAmount: Number(d.finalTotalAmount ?? 0),
+        currency: d.currency || "NOK",
+        pointsToEarn: Number(d.pointsToEarn ?? 0),
       };
     },
-    [serverCartId, appliedVoucher, subtotal, discountAmount, finalTotal]
+    [serverCartId]
   );
 
   return (
@@ -287,12 +350,15 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         items,
         serverCartId,
+        storeId,
+        selectStore,
         comment,
         setComment,
         addItem,
         removeItem,
         updateQuantity,
         clearCart,
+        reloadCart,
         totalItems,
         subtotal,
         appliedVoucher,

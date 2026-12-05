@@ -246,7 +246,7 @@ Chính sách bảo mật của Ordera quy định: **Bảo mật Multi-Tenant lu
    - Trích xuất JWT Bearer Token từ header `Authorization: Bearer <token>`.
    - Kiểm tra Token Blacklist trên Redis (`blacklist:token:{jti}`) để từ chối các token đã bị thu hồi sau khi Đăng xuất.
    - Giải mã HMAC-SHA512 claims, trích xuất `userId`, `tenantId`, `role` và thiết lập `SecurityContextHolder`.
-   - Hỗ trợ fallback linh hoạt cho môi trường phát triển cục bộ và Swagger UI thông qua header `X-User-ID: <UUID>`.
+   - Danh tính người dùng chỉ lấy từ JWT (Bearer token). Header `X-User-ID` đã bị loại bỏ (2026-11-17) vì cho phép giả danh; dùng Swagger UI thì bấm Authorize với access token lấy từ luồng OTP.
 3. **Tầng Cơ Sở Dữ Liệu (PostgreSQL Row-Level Security - RLS):**
    - Mọi bảng dữ liệu nghiệp vụ (`stores`, `users`, `member_profiles`, `points_ledger`, `orders`, `vouchers`,...) đều chứa cột `tenant_id UUID NOT NULL`.
    - Cơ chế Hibernate Statement Inspector tự động kích hoạt biến phiên làm việc trước khi thực hiện câu lệnh SQL:

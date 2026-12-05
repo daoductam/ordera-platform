@@ -38,6 +38,16 @@ export interface MemberProfileDto {
   lifetimePoints: number;
   tier: TierLevelDto;
   nextTier?: NextTierProgressDto;
+  avatarUrl?: string;
+  hasMissingPointsNotice?: boolean;
+  counters?: QuickActionCountersDto;
+}
+
+export interface QuickActionCountersDto {
+  activeVouchersCount: number;
+  availableGiftsCount: number;
+  activeOrdersCount: number;
+  unreadNotificationsCount: number;
 }
 
 export type PointsTransactionType = 'EARN' | 'REDEEM' | 'EXPIRE' | 'ADJUST_ADD' | 'ADJUST_SUB';
@@ -72,6 +82,34 @@ export interface VoucherDto {
   imageUrl?: string;
 }
 
+/** Quà tặng trong ví hội viên (BE UserGiftItemResponse) */
+export interface WalletGiftDto {
+  id: string;
+  giftId: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  redemptionCode?: string;
+  status?: string;
+  validUntil?: string;
+}
+
+/** Quà tặng trong catalog đổi điểm (BE CatalogGiftItemResponse) */
+export interface CatalogGiftDto {
+  id: string;
+  title: string;
+  description: string;
+  imageUrl: string;
+  pointsCost: number;
+  stockQuantity: number;
+}
+
+export interface RewardCatalogDto {
+  memberAvailablePoints: number;
+  vouchers: VoucherDto[];
+  gifts: CatalogGiftDto[];
+}
+
 // ==========================================
 // 4. STORES, MENU & ORDERS DTOs
 // ==========================================
@@ -96,6 +134,8 @@ export interface ProductDto {
 }
 
 export interface CartItemDto {
+  /** ID dòng giỏ hàng phía BE (CartItemDetailResponse.itemId) — dùng cho PATCH/DELETE /cart/items/{itemId} */
+  itemId?: string;
   productId: string;
   productName: string;
   price: number;
@@ -105,14 +145,21 @@ export interface CartItemDto {
   note?: string;
 }
 
+/** Khớp BE `CheckoutOrderRequest` */
+export type PaymentMethodCode = 'CARD' | 'VIPPS' | 'APPLE_PAY' | 'COUNTER_CASH';
+
 export interface CheckoutRequestDto {
-  storeId: string;
-  orderType: 'TAKEAWAY' | 'DELIVERY' | 'KIOSK';
-  items: CartItemDto[];
+  cartId: string;
+  pickupMethod: 'COUNTER' | 'TABLE';
+  tableNumber?: string;
+  pickupPersonName: string;
+  /** E.164 */
+  pickupPersonPhone: string;
   voucherCode?: string;
+  rewardGiftId?: string;
   tipAmount?: number;
-  customerPhone?: string;
-  customerName?: string;
+  paymentMethod: PaymentMethodCode;
+  eReceiptEmail?: string;
 }
 
 export interface OrderResultDto {

@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  // Đăng nhập hội viên seed 1 lần, lưu phiên vào e2e/.auth/member.json
+  globalSetup: "./e2e/support/global-setup.ts",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
   retries: 0,

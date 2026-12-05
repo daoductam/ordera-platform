@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
+import { toE164Phone, toIsoDate } from "@/lib/utils";
 import type { AuthScreenState, OtpChannel, RegisterFormData } from "@/types/auth";
 import { DEFAULT_REGISTER_FORM } from "@/mock/authMock";
 import { DrawerMenu } from "@/components/auth/DrawerMenu";
@@ -26,56 +27,64 @@ export const AuthFlowPage: React.FC = () => {
   const [otpChannel, setOtpChannel] = useState<OtpChannel>("SMS");
   const [registerData, setRegisterData] = useState<RegisterFormData>(DEFAULT_REGISTER_FORM);
   const navigate = useNavigate();
+  const isProfileCompleteRef = useRef(true);
 
   // Navigation handlers
   const handleGoToLogin = () => setScreenState("LOGIN");
   const handleGoToRegister = () => setScreenState("REGISTER_EMPTY");
   const handleGoToProfile = () => setScreenState("NEW_ACCOUNT");
 
+  const isRegisterFlow =
+    screenState === "CHANNEL_SELECT" ||
+    screenState === "REGISTER_FILLED" ||
+    screenState === "REGISTER_EMPTY";
+
+  // Payload khớp BE SendRegisterOtpRequest / VerifyRegisterOtpRequest
+  const buildRegisterPayload = (data: RegisterFormData) => ({
+    fullName: data.name,
+    phoneNumber: toE164Phone(data.phone),
+    email: data.email,
+    dateOfBirth: toIsoDate(data.dob),
+  });
+
   const handleGetLoginCode = async (phone: string) => {
-    const cleanPhone = phone.replace(/\s+/g, "");
+    const cleanPhone = toE164Phone(phone);
     setLoginPhone(cleanPhone);
-    await sendLoginOtp(cleanPhone);
+    const result = await sendLoginOtp(cleanPhone);
+    if (result !== true) {
+      alert(result);
+      return;
+    }
     setScreenState("OTP_FILLED"); // Modal opens
   };
 
-  const handleRegisterNext = async (data: RegisterFormData) => {
+  // Figma 03.02 -> 03.03: Next chỉ mở popup chọn kênh, chưa gửi OTP
+  const handleRegisterNext = (data: RegisterFormData) => {
     setRegisterData(data);
-    const recipient = otpChannel === "SMS" ? data.phone.replace(/\s+/g, "") : data.email;
-    await sendRegisterOtp(otpChannel, recipient, data.name);
-    setScreenState("CHANNEL_SELECT"); // Channel choice modal
+    setScreenState("CHANNEL_SELECT");
   };
 
-  const handleVerifyOtp = async (code: string): Promise<boolean> => {
-    if (
-      screenState === "CHANNEL_SELECT" ||
-      screenState === "REGISTER_FILLED" ||
-      screenState === "REGISTER_EMPTY"
-    ) {
-      const recipient =
-        otpChannel === "SMS" ? registerData.phone.replace(/\s+/g, "") : registerData.email;
-      return await verifyRegisterOtp({
-        channel: otpChannel,
-        recipient,
-        otpCode: code,
-        fullName: registerData.name,
-      });
-    } else {
-      const result = await verifyLoginOtp(loginPhone, code);
-      return result.success;
+  // Figma 03.04: bấm [Getcode] sau khi đã chọn kênh -> gửi OTP qua đúng kênh
+  const handleRequestRegisterCode = (channel: OtpChannel) =>
+    sendRegisterOtp({ ...buildRegisterPayload(registerData), channel });
+
+  const handleVerifyOtp = async (code: string): Promise<true | string> => {
+    if (isRegisterFlow) {
+      return verifyRegisterOtp({ ...buildRegisterPayload(registerData), otpCode: code });
     }
+    const result = await verifyLoginOtp(loginPhone, code);
+    if (!result.success) return result.message;
+    isProfileCompleteRef.current = result.isProfileComplete;
+    return true;
   };
 
   const handleVerificationSuccess = () => {
-    if (
-      screenState === "CHANNEL_SELECT" ||
-      screenState === "REGISTER_FILLED" ||
-      screenState === "REGISTER_EMPTY"
-    ) {
+    if (isRegisterFlow) {
       setScreenState("NEW_ACCOUNT"); // 03.10
-    } else {
-      setScreenState("DRAWER_LOGGED_IN"); // 02.02
+      return;
     }
+    // Figma 02.07: hồ sơ đủ -> 04.03, thiếu -> 04.04
+    navigate(isProfileCompleteRef.current ? "/account" : "/account?view=update-profile");
   };
 
   return (
@@ -142,9 +151,14 @@ export const AuthFlowPage: React.FC = () => {
               channel={otpChannel}
               onChangeChannel={(ch) => setOtpChannel(ch)}
               recipientText={
-                otpChannel === "SMS" ? loginPhone : registerData.email
+                !isRegisterFlow
+                  ? loginPhone
+                  : otpChannel === "SMS"
+                    ? toE164Phone(registerData.phone)
+                    : registerData.email
               }
               showChannelSelectFirst={screenState === "CHANNEL_SELECT"}
+              onRequestCode={isRegisterFlow ? handleRequestRegisterCode : undefined}
               onVerifyOtp={handleVerifyOtp}
               onVerificationSuccess={handleVerificationSuccess}
             />

@@ -3,35 +3,39 @@ import { ChevronLeft, Check } from "lucide-react";
 import type { UpdateProfileDto } from "@/types/profile";
 
 export interface UpdateProfileViewProps {
+  /** Dữ liệu hiện có của tài khoản (SĐT đã xác thực OTP, các trường còn lại có thể trống) */
+  initial: { name: string; email: string; phone: string; dateOfBirth?: string };
   onBack: () => void;
-  onSave: (data: UpdateProfileDto) => void;
+  /** Trả về true khi BE lưu thành công */
+  onSave: (data: UpdateProfileDto) => Promise<boolean>;
 }
 
+/** Figma 04.04: bổ sung họ tên/email cho tài khoản vừa đăng nhập OTP (đăng nhập không mật khẩu). */
 export const UpdateProfileView: React.FC<UpdateProfileViewProps> = ({
+  initial,
   onBack,
   onSave,
 }) => {
   const [activeTab, setActiveTab] = useState<"account" | "phone">("account");
-  const [name, setName] = useState("David Nguyen");
-  const [email, setEmail] = useState("info@ordera.no");
-  const [phone, setPhone] = useState("97371618");
-  const [dob, setDob] = useState("23/08/2000");
-  const [password, setPassword] = useState("••••••••");
-  const [rememberMe, setRememberMe] = useState(true);
+  const [name, setName] = useState(initial.name);
+  const [email, setEmail] = useState(initial.email);
+  const [dob, setDob] = useState(initial.dateOfBirth ?? "");
+  const [isSaving, setIsSaving] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  // SĐT đã xác thực OTP -> khoá, không cho sửa ở bước này
+  const phone = initial.phone.replace(/^\+47\s*/, "");
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSuccess(true);
-    setTimeout(() => {
-      onSave({
-        name,
-        email,
-        phone: `+47 ${phone}`,
-        dateOfBirth: dob,
-        rememberMe,
-      });
-    }, 600);
+    setIsSaving(true);
+    const ok = await onSave({
+      name: name.trim(),
+      email: email.trim(),
+      phone: initial.phone,
+      dateOfBirth: dob,
+    });
+    setIsSaving(false);
+    setIsSuccess(ok);
   };
 
   return (
@@ -135,9 +139,10 @@ export const UpdateProfileView: React.FC<UpdateProfileViewProps> = ({
                 type="tel"
                 required
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                readOnly
+                aria-readonly="true"
                 placeholder="Enter your phone number"
-                className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-hidden focus:border-amber-500 font-medium"
+                className="flex-1 bg-slate-100 text-slate-500 cursor-not-allowed border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-hidden focus:border-amber-500 font-medium"
               />
             </div>
           </div>
@@ -155,36 +160,10 @@ export const UpdateProfileView: React.FC<UpdateProfileViewProps> = ({
             />
           </div>
 
-          <div className="space-y-1">
-            <label className="text-[11px] font-bold text-slate-700">Password *</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 focus:outline-hidden focus:border-amber-500 font-medium"
-            />
-          </div>
-
-          <div className="flex items-center justify-between pt-1">
-            <label className="flex items-center gap-2 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                className="w-4 h-4 rounded text-amber-500 focus:ring-amber-400"
-              />
-              <span className="text-xs text-slate-600 font-medium">Remember me</span>
-            </label>
-            <button type="button" className="text-xs text-amber-600 font-bold hover:underline">
-              Forgot password?
-            </button>
-          </div>
-
           <div className="pt-3">
             <button
               type="submit"
+              disabled={isSaving}
               className={`w-full py-3 rounded-2xl font-black text-xs transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-98 ${
                 isSuccess
                   ? "bg-emerald-600 text-white"
@@ -197,7 +176,7 @@ export const UpdateProfileView: React.FC<UpdateProfileViewProps> = ({
                   <span>Saved!</span>
                 </>
               ) : (
-                <span>Save</span>
+                <span>{isSaving ? "Saving..." : "Save"}</span>
               )}
             </button>
           </div>

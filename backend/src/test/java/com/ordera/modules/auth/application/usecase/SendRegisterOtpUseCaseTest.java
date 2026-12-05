@@ -17,6 +17,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
+import org.springframework.context.ApplicationEventPublisher;
+import com.ordera.modules.auth.application.service.MemberAccountProvisioningService;
+import com.ordera.modules.auth.infrastructure.persistence.entity.UserJpaEntity;
+import com.ordera.modules.loyalty.infrastructure.persistence.repository.MemberProfileRepository;
+import com.ordera.modules.loyalty.infrastructure.persistence.repository.TierDefinitionRepository;
+import java.util.Optional;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.UUID;
@@ -53,8 +59,10 @@ class SendRegisterOtpUseCaseTest {
     @BeforeEach
     void setUp() {
         TenantContext.setTenantId(tenantId);
+        MemberAccountProvisioningService provisioningService = new MemberAccountProvisioningService(
+                userRepository, mock(MemberProfileRepository.class), mock(TierDefinitionRepository.class), mock(ApplicationEventPublisher.class));
         sendRegisterOtpUseCase = new SendRegisterOtpUseCaseImpl(
-                userRepository, otpStoragePort, smsSenderPort, emailSenderPort, otpAuditLogRepository);
+                otpStoragePort, smsSenderPort, emailSenderPort, otpAuditLogRepository, provisioningService);
     }
 
     @AfterEach
@@ -72,7 +80,13 @@ class SendRegisterOtpUseCaseTest {
                 .fullName("ABY TRAN")
                 .build();
 
-        when(userRepository.existsByTenantIdAndPhoneNumber(tenantId, request.getPhoneNumber())).thenReturn(true);
+        UserJpaEntity completedMember = UserJpaEntity.builder()
+                .phoneNumber(request.getPhoneNumber())
+                .fullName("ABY TRAN")
+                .email("abytran@ordera.no")
+                .build();
+        when(userRepository.findByTenantIdAndPhoneNumber(tenantId, request.getPhoneNumber()))
+                .thenReturn(Optional.of(completedMember));
 
         assertThatThrownBy(() -> sendRegisterOtpUseCase.execute(request))
                 .isInstanceOf(BusinessException.class)
@@ -91,8 +105,6 @@ class SendRegisterOtpUseCaseTest {
                 .fullName("ABY TRAN")
                 .build();
 
-        when(userRepository.existsByTenantIdAndPhoneNumber(tenantId, request.getPhoneNumber())).thenReturn(false);
-        when(userRepository.existsByTenantIdAndEmail(tenantId, request.getEmail())).thenReturn(false);
         when(otpStoragePort.isCooldownActive(tenantId, request.getEmail())).thenReturn(false);
 
         SendRegisterOtpResponse response = sendRegisterOtpUseCase.execute(request);

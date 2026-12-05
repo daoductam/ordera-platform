@@ -40,7 +40,6 @@ public class StoreController {
             @RequestParam(required = false, defaultValue = "ALL") String fulfillmentType,
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
 
         FulfillmentType parsedType;
@@ -50,7 +49,7 @@ public class StoreController {
             throw new BusinessException(TenantErrorCode.INVALID_QUERY_PARAM, TenantMessages.ERR_INVALID_FULFILLMENT_TYPE);
         }
 
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
         List<StoreSummaryResponse> stores = getStoresListUseCase.execute(keyword, parsedType, latitude, longitude, userId);
         return ResponseEntity.ok(ApiResponse.ok(TenantMessages.MSG_STORES_RETRIEVED, stores));
     }
@@ -88,10 +87,9 @@ public class StoreController {
     @PostMapping("/{storeId}/favorite")
     public ResponseEntity<ApiResponse<ToggleFavoriteResponse>> addFavoriteStore(
             @PathVariable UUID storeId,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
 
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
         if (userId == null) {
             throw new BusinessException(TenantErrorCode.UNAUTHORIZED, TenantMessages.ERR_UNAUTHORIZED_FAVORITE_ADD);
         }
@@ -104,10 +102,9 @@ public class StoreController {
     @DeleteMapping("/{storeId}/favorite")
     public ResponseEntity<ApiResponse<ToggleFavoriteResponse>> removeFavoriteStore(
             @PathVariable UUID storeId,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
 
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
         if (userId == null) {
             throw new BusinessException(TenantErrorCode.UNAUTHORIZED, TenantMessages.ERR_UNAUTHORIZED_FAVORITE_REMOVE);
         }
@@ -121,10 +118,9 @@ public class StoreController {
     public ResponseEntity<ApiResponse<List<StoreSummaryResponse>>> getFavoriteStores(
             @RequestParam(required = false) Double latitude,
             @RequestParam(required = false) Double longitude,
-            @RequestHeader(value = "X-User-ID", required = false) String userIdHeader,
             Principal principal) {
 
-        UUID userId = SecurityUtils.resolveCurrentUserId(userIdHeader, principal);
+        UUID userId = SecurityUtils.resolveCurrentUserId(principal);
         if (userId == null) {
             throw new BusinessException(TenantErrorCode.UNAUTHORIZED, TenantMessages.ERR_UNAUTHORIZED_FAVORITE_VIEW);
         }

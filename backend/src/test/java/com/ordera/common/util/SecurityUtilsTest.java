@@ -26,27 +26,19 @@ public class SecurityUtilsTest {
     }
 
     @Test
-    @DisplayName("should resolve user id from header when present and valid")
-    void should_resolve_user_id_from_header() {
-        UUID expected = UUID.randomUUID();
-        UUID actual = SecurityUtils.resolveCurrentUserId(expected.toString(), null);
-        assertThat(actual).isEqualTo(expected);
-    }
-
-    @Test
-    @DisplayName("should resolve user id from principal when header is absent")
+    @DisplayName("should resolve user id from JWT principal")
     void should_resolve_user_id_from_principal() {
         UUID expected = UUID.randomUUID();
         Principal principal = expected::toString;
-        UUID actual = SecurityUtils.resolveCurrentUserId(null, principal);
+        UUID actual = SecurityUtils.resolveCurrentUserId(principal);
         assertThat(actual).isEqualTo(expected);
     }
 
     @Test
-    @DisplayName("should return null when both header and principal are absent or invalid")
+    @DisplayName("should return null when principal is absent or not a UUID")
     void should_return_null_when_unauthenticated() {
-        assertThat(SecurityUtils.resolveCurrentUserId(null, null)).isNull();
-        assertThat(SecurityUtils.resolveCurrentUserId("invalid", () -> "not-a-uuid")).isNull();
+        assertThat(SecurityUtils.resolveCurrentUserId(null)).isNull();
+        assertThat(SecurityUtils.resolveCurrentUserId(() -> "not-a-uuid")).isNull();
     }
 }
 

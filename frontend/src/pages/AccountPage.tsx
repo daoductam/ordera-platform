@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import type { MemberProfile, MemberTierName } from "@/types/profile";
 import { AccountOverview } from "@/components/profile/AccountOverview";
 import { ProfileDetailView } from "@/components/profile/ProfileDetailView";
@@ -11,10 +11,12 @@ import { NotificationListView } from "@/components/notifications/NotificationLis
 import { NotificationDetailModal } from "@/components/notifications/NotificationDetailModal";
 import { useAuth } from "@/context/AuthContext";
 import { apiService } from "@/services/apiService";
+import { toDisplayDate } from "@/lib/utils";
 
 export const AccountPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, isAuthenticated, logout } = useAuth();
+  const [searchParams] = useSearchParams();
+  const { user, isAuthenticated, logout, refreshProfile } = useAuth();
 
   const [profile, setProfile] = useState<MemberProfile>({
     id: user.id || "",
@@ -50,24 +52,35 @@ export const AccountPage: React.FC = () => {
           setProfile((prev) => ({
             ...prev,
             id: d.userId || d.id,
-            name: d.fullName || prev.name,
+            name: d.fullName,
             phone: d.phone || prev.phone,
-            email: d.email || prev.email,
-            currentPoints: d.currentPoints ?? prev.currentPoints,
-            lifetimePoints: d.lifetimePoints ?? prev.lifetimePoints,
+            email: d.email || "",
+            dateOfBirth: toDisplayDate(d.dob),
+            avatarUrl: d.avatarUrl,
+            currentPoints: d.currentPoints,
+            lifetimePoints: d.lifetimePoints,
             tier: (d.tier?.name as MemberTierName) || prev.tier,
-            nextTierPointsNeeded: d.nextTier?.pointsRemaining ?? 200,
-            nextTierName: (d.nextTier?.name as MemberTierName) || "Silver",
+            nextTierPointsNeeded: d.nextTier?.pointsRemaining ?? 0,
+            nextTierName: (d.nextTier?.name as MemberTierName) || prev.tier,
+            voucherCount: d.counters?.activeVouchersCount ?? prev.voucherCount,
+            giftCount: d.counters?.availableGiftsCount ?? prev.giftCount,
+            ordersCount: d.counters?.activeOrdersCount ?? prev.ordersCount,
+            unreadNotificationsCount:
+              d.counters?.unreadNotificationsCount ?? prev.unreadNotificationsCount,
+            hasMissingPointsNotice: d.hasMissingPointsNotice,
           }));
+          if (!d.fullName || !d.email) {
+            setViewMode("updateProfile");
+          }
         }
 
+        // BE RewardsSummaryResponse: activeVouchersCount, availableGiftsCount
         if (summaryRes.status === "fulfilled" && summaryRes.value.success) {
           const s = summaryRes.value.data;
           setProfile((prev) => ({
             ...prev,
-            voucherCount: s?.availableVouchersCount ?? s?.voucherCount ?? 0,
-            giftCount: s?.availableGiftsCount ?? s?.giftCount ?? 0,
-            ordersCount: s?.ordersCount ?? 0,
+            voucherCount: s?.activeVouchersCount ?? prev.voucherCount,
+            giftCount: s?.availableGiftsCount ?? prev.giftCount,
           }));
         }
       } catch (err) {
@@ -84,7 +97,7 @@ export const AccountPage: React.FC = () => {
   // Màn hình view chính đang hiển thị
   const [viewMode, setViewMode] = useState<
     "overview" | "profileDetail" | "updateProfile" | "notifications"
-  >("overview");
+  >(() => (searchParams.get("view") === "update-profile" ? "updateProfile" : "overview"));
 
   // Modals & Drawers
   const [isEditDrawerOpen, setIsEditDrawerOpen] = useState(false);
@@ -194,26 +207,33 @@ export const AccountPage: React.FC = () => {
         {/* VIEW 3: BỔ SUNG THÔNG TIN (Figma 04.04) */}
         {viewMode === "updateProfile" && (
           <UpdateProfileView
+            initial={{
+              name: profile.name,
+              email: profile.email,
+              phone: profile.phone || user.phone,
+              dateOfBirth: profile.dateOfBirth,
+            }}
             onBack={() => setViewMode("overview")}
             onSave={async (updated) => {
               try {
-                await apiService.updateProfile({
+                await apiService.completeProfile({
                   fullName: updated.name,
                   email: updated.email,
-                  phoneNumber: updated.phone,
                   dateOfBirth: updated.dateOfBirth,
                 });
                 setProfile((prev) => ({
                   ...prev,
                   name: updated.name,
                   email: updated.email,
-                  phone: updated.phone,
                   dateOfBirth: updated.dateOfBirth,
                 }));
+                await refreshProfile();
+                setViewMode("overview");
+                return true;
               } catch (err) {
-                console.error("Update profile failed:", err);
+                alert(err instanceof Error ? err.message : "Cập nhật hồ sơ thất bại");
+                return false;
               }
-              setViewMode("overview");
             }}
           />
         )}
@@ -237,18 +257,17 @@ export const AccountPage: React.FC = () => {
               await apiService.updateProfile({
                 fullName: updated.name,
                 email: updated.email,
-                phoneNumber: updated.phone,
                 dateOfBirth: updated.dateOfBirth,
               });
               setProfile((prev) => ({
                 ...prev,
                 name: updated.name,
                 email: updated.email,
-                phone: updated.phone,
                 dateOfBirth: updated.dateOfBirth,
               }));
+              await refreshProfile();
             } catch (err) {
-              console.error("Edit profile failed:", err);
+              alert(err instanceof Error ? err.message : "Cập nhật hồ sơ thất bại");
             }
           }}
         />
